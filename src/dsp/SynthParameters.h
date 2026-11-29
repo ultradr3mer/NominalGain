@@ -40,6 +40,10 @@ struct SynthParameters
     float ampSustain { 0.05f };
     float ampReleaseMs { 85.0f };
 
+    bool reverbEnabled { true };
+    float reverbMix { 0.22f };          // [0, 1]
+    float reverbSize { 0.55f };         // [0, 1]
+
     float outputGainDb { -4.0f };
 
     static constexpr SynthParameters referencePluck() noexcept
@@ -58,6 +62,8 @@ struct SynthParameters
         p.ampDecayMs = 50.0f;
         p.ampSustain = 1.0f;
         p.ampReleaseMs = 50.0f;
+        p.reverbEnabled = false;
+        p.reverbMix = 0.0f;
         p.outputGainDb = -6.0f;
         return p;
     }

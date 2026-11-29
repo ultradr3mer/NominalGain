@@ -75,6 +75,8 @@ juce_add_plugin(NominalGain
 
 target_sources(NominalGain
     PRIVATE
+        src/plugin/MidiFilePlayer.cpp
+        src/plugin/MidiFilePlayer.h
         src/plugin/PluginProcessor.cpp
         src/plugin/PluginProcessor.h
         src/ui/PluginEditor.cpp
