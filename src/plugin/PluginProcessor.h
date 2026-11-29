@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "dsp/SynthEngine.h"
+#include "plugin/MidiFilePlayer.h"
 
 class NominalGainAudioProcessor final : public juce::AudioProcessor
 {
@@ -41,6 +42,7 @@ public:
 
     juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
+    nominalgain::plugin::MidiFilePlayer& getMidiFilePlayer() noexcept { return midiFilePlayer; }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -50,6 +52,7 @@ private:
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
+    nominalgain::plugin::MidiFilePlayer midiFilePlayer;
     nominalgain::dsp::SynthEngine synthEngine;
     int currentProgramIndex { 0 };
 
@@ -67,6 +70,9 @@ private:
     std::atomic<float>* ampDecayParam { nullptr };
     std::atomic<float>* ampSustainParam { nullptr };
     std::atomic<float>* ampReleaseParam { nullptr };
+    std::atomic<float>* reverbEnabledParam { nullptr };
+    std::atomic<float>* reverbMixParam { nullptr };
+    std::atomic<float>* reverbSizeParam { nullptr };
     std::atomic<float>* outputGainParam { nullptr };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NominalGainAudioProcessor)

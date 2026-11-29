@@ -103,6 +103,7 @@ public:
         testFilterEnvelopeDecaySpectralCentroid();
         testVelocityModulatesFilter();
         testReferencePluckPhraseSanity();
+        testReverbOffLeavesDrySignalUntouched();
         testClickFreeBoundariesAndVoiceStealing();
     }
 
@@ -311,6 +312,34 @@ private:
                 "Expected hard note centroid > soft note centroid: hard="
                 + juce::String (hardCentroid, 1) + " Hz, soft="
                 + juce::String (softCentroid, 1) + " Hz");
+    }
+
+    void testReverbOffLeavesDrySignalUntouched()
+    {
+        beginTest ("Reverb off: mix setting does not change the dry signal");
+
+        constexpr double sr = 48000.0;
+        auto params = nominalgain::dsp::SynthParameters::referencePluck();
+        params.reverbEnabled = false;
+        params.reverbMix = 0.0f;
+        const auto reference = renderSingleNote (sr, 69, 0.9f, 0.3, 0.5, params);
+
+        params.reverbMix = 0.8f;
+        const auto offWithMix = renderSingleNote (sr, 69, 0.9f, 0.3, 0.5, params);
+
+        params.reverbEnabled = true;
+        const auto on = renderSingleNote (sr, 69, 0.9f, 0.3, 0.5, params);
+
+        double maxDiffOff = 0.0, maxDiffOn = 0.0;
+        for (int ch = 0; ch < reference.getNumChannels(); ++ch)
+            for (int i = 0; i < reference.getNumSamples(); ++i)
+            {
+                maxDiffOff = std::max (maxDiffOff, (double) std::abs (offWithMix.getSample (ch, i) - reference.getSample (ch, i)));
+                maxDiffOn = std::max (maxDiffOn, (double) std::abs (on.getSample (ch, i) - reference.getSample (ch, i)));
+            }
+
+        expect (maxDiffOff < 1.0e-6, "Reverb off must not alter output, max diff=" + juce::String (maxDiffOff, 8));
+        expect (maxDiffOn > 1.0e-3, "Reverb on must alter output, max diff=" + juce::String (maxDiffOn, 8));
     }
 
     void testReferencePluckPhraseSanity()

@@ -10,7 +10,7 @@ namespace nominalgain::dsp
 {
 
 /**
- * Polyphonic synthesizer engine (8 voices with voice stealing).
+ * Polyphonic synthesizer engine (8 voices with voice stealing + click-free stereo reverb).
  * Pure DSP: zero GUI or plugin-host dependencies.
  */
 class SynthEngine
@@ -33,6 +33,7 @@ private:
     void triggerNoteOn (int midiNote, float velocity) noexcept;
     void triggerNoteOff (int midiNote) noexcept;
     void allNotesOff() noexcept;
+    void updateReverbParameters (float roomSize) noexcept;
     Voice& selectVoiceForNote (int midiNote) noexcept;
 
     double sampleRate { 48000.0 };
@@ -42,9 +43,17 @@ private:
     SynthParameters parameters;
     std::array<Voice, maxVoices> voices;
 
+    juce::Reverb reverb;
+    juce::AudioBuffer<float> reverbScratchBuffer;
+    float lastReverbSize { -1.0f };
+    bool reverbTailSilent { false };
+
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> resonanceSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> filterEnvAmountSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> reverbSendSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> reverbMixSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dryDuckSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoother;
 };
 

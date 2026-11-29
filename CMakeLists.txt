@@ -75,6 +75,8 @@ juce_add_plugin(NominalGain
 
 target_sources(NominalGain
     PRIVATE
+        src/plugin/MidiFilePlayer.cpp
+        src/plugin/MidiFilePlayer.h
         src/plugin/PluginProcessor.cpp
         src/plugin/PluginProcessor.h
         src/ui/PluginEditor.cpp
@@ -128,6 +130,8 @@ target_link_libraries(NominalGainRender
 
 add_executable(NominalGainTests
     tests/SynthEngineTests.cpp
+    tests/MidiFilePlayerTests.cpp
+    src/plugin/MidiFilePlayer.cpp
 )
 
 target_include_directories(NominalGainTests

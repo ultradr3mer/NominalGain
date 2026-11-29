@@ -20,6 +20,9 @@ NominalGainAudioProcessor::NominalGainAudioProcessor()
     ampDecayParam = apvts.getRawParameterValue ("ampDecay");
     ampSustainParam = apvts.getRawParameterValue ("ampSustain");
     ampReleaseParam = apvts.getRawParameterValue ("ampRelease");
+    reverbEnabledParam = apvts.getRawParameterValue ("reverbEnabled");
+    reverbMixParam = apvts.getRawParameterValue ("reverbMix");
+    reverbSizeParam = apvts.getRawParameterValue ("reverbSize");
     outputGainParam = apvts.getRawParameterValue ("outputGain");
 }
 
@@ -120,6 +123,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout NominalGainAudioProcessor::c
         defaults.ampReleaseMs,
         juce::AudioParameterFloatAttributes().withLabel ("ms")));
 
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "reverbEnabled", 1 },
+        "Reverb On",
+        defaults.reverbEnabled));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "reverbMix", 1 },
+        "Reverb Mix",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        defaults.reverbMix));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "reverbSize", 1 },
+        "Reverb Size",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        defaults.reverbSize));
+
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "outputGain", 1 },
         "Output Gain",
@@ -158,6 +178,9 @@ void NominalGainAudioProcessor::applyPreset (int index)
     setParamValue ("ampDecay", preset.ampDecayMs);
     setParamValue ("ampSustain", preset.ampSustain);
     setParamValue ("ampRelease", preset.ampReleaseMs);
+    setParamValue ("reverbEnabled", preset.reverbEnabled ? 1.0f : 0.0f);
+    setParamValue ("reverbMix", preset.reverbMix);
+    setParamValue ("reverbSize", preset.reverbSize);
     setParamValue ("outputGain", preset.outputGainDb);
 }
 
@@ -182,6 +205,9 @@ nominalgain::dsp::SynthParameters NominalGainAudioProcessor::readParametersFromA
     p.ampDecayMs = ampDecayParam->load (std::memory_order_relaxed);
     p.ampSustain = ampSustainParam->load (std::memory_order_relaxed);
     p.ampReleaseMs = ampReleaseParam->load (std::memory_order_relaxed);
+    p.reverbEnabled = reverbEnabledParam->load (std::memory_order_relaxed) >= 0.5f;
+    p.reverbMix = reverbMixParam->load (std::memory_order_relaxed);
+    p.reverbSize = reverbSizeParam->load (std::memory_order_relaxed);
     p.outputGainDb = outputGainParam->load (std::memory_order_relaxed);
     return p;
 }
@@ -208,7 +234,15 @@ bool NominalGainAudioProcessor::isMidiEffect() const
 
 double NominalGainAudioProcessor::getTailLengthSeconds() const
 {
-    return 0.0;
+    const double releaseSec = ampReleaseParam->load (std::memory_order_relaxed) / 1000.0;
+    if (reverbEnabledParam->load (std::memory_order_relaxed) < 0.5f)
+        return releaseSec;
+
+    // juce::Reverb (Freeverb) comb feedback = 0.7 + 0.28 * roomSize with ~30 ms comb loops;
+    // estimate the -60 dB decay time from that.
+    const double feedback = 0.7 + 0.28 * juce::jlimit (0.0f, 1.0f, reverbSizeParam->load (std::memory_order_relaxed));
+    const double reverbT60 = 0.03 * std::log (1.0e-3) / std::log (feedback);
+    return releaseSec + reverbT60;
 }
 
 int NominalGainAudioProcessor::getNumPrograms()
@@ -239,6 +273,7 @@ void NominalGainAudioProcessor::changeProgramName (int index, const juce::String
 void NominalGainAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     keyboardState.reset();
+    midiFilePlayer.prepare (sampleRate);
     synthEngine.setParameters (readParametersFromAtomics());
     synthEngine.prepare (sampleRate, samplesPerBlock);
 }
@@ -246,6 +281,7 @@ void NominalGainAudioProcessor::prepareToPlay (double sampleRate, int samplesPer
 void NominalGainAudioProcessor::releaseResources()
 {
     keyboardState.reset();
+    midiFilePlayer.reset();
     synthEngine.reset();
 }
 
@@ -268,6 +304,7 @@ void NominalGainAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     for (auto ch = totalNumInputChannels; ch < totalNumOutputChannels; ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());
 
+    midiFilePlayer.fillMidiBuffer (midiMessages, buffer.getNumSamples());
     keyboardState.processNextMidiBuffer (midiMessages, 0, buffer.getNumSamples(), true);
     synthEngine.setParameters (readParametersFromAtomics());
     synthEngine.process (buffer, midiMessages);
