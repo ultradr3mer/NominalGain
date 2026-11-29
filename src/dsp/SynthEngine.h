@@ -46,6 +46,7 @@ private:
     juce::Reverb reverb;
     juce::AudioBuffer<float> reverbScratchBuffer;
     float lastReverbSize { -1.0f };
+    bool reverbTailSilent { false };
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> resonanceSmoother;

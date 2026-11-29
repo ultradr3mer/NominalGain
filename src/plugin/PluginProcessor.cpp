@@ -234,7 +234,15 @@ bool NominalGainAudioProcessor::isMidiEffect() const
 
 double NominalGainAudioProcessor::getTailLengthSeconds() const
 {
-    return 1.5;
+    const double releaseSec = ampReleaseParam->load (std::memory_order_relaxed) / 1000.0;
+    if (reverbEnabledParam->load (std::memory_order_relaxed) < 0.5f)
+        return releaseSec;
+
+    // juce::Reverb (Freeverb) comb feedback = 0.7 + 0.28 * roomSize with ~30 ms comb loops;
+    // estimate the -60 dB decay time from that.
+    const double feedback = 0.7 + 0.28 * juce::jlimit (0.0f, 1.0f, reverbSizeParam->load (std::memory_order_relaxed));
+    const double reverbT60 = 0.03 * std::log (1.0e-3) / std::log (feedback);
+    return releaseSec + reverbT60;
 }
 
 int NominalGainAudioProcessor::getNumPrograms()

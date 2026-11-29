@@ -39,8 +39,10 @@ bool MidiFilePlayer::loadFromFile (const juce::File& file)
         if (holder == nullptr)
             continue;
 
+        // Only notes reach the engine: it ignores pedal/controllers, and file-level "all notes off"
+        // would also cut notes played live. Channel 10 (GM drums) is skipped – it is not a melodic part.
         const auto& msg = holder->message;
-        if (msg.isNoteOnOrOff() || msg.isAllNotesOff() || msg.isAllSoundOff() || msg.isSustainPedalOn() || msg.isSustainPedalOff())
+        if (msg.isNoteOnOrOff() && msg.getChannel() != kDrumChannel)
             data->events.push_back (MidiEvent { msg.getTimeStamp(), msg });
     }
 
@@ -103,7 +105,27 @@ void MidiFilePlayer::reset() noexcept
     playheadSeconds = 0.0;
     nextEventIndex = 0;
     wasPlaying = false;
+    soundingNotes.reset();
     displayPositionSeconds.store (0.0, std::memory_order_relaxed);
+}
+
+void MidiFilePlayer::trackSoundingNote (const juce::MidiMessage& message) noexcept
+{
+    const auto note = static_cast<size_t> (message.getNoteNumber());
+    if (message.isNoteOn())
+        soundingNotes.set (note);
+    else if (message.isNoteOff())
+        soundingNotes.reset (note);
+}
+
+void MidiFilePlayer::releaseSoundingNotes (juce::MidiBuffer& midiMessages, int samplePosition) noexcept
+{
+    // Note-offs only for notes this player started, so live keyboard/host notes keep sounding.
+    for (size_t note = 0; note < soundingNotes.size(); ++note)
+        if (soundingNotes.test (note))
+            midiMessages.addEvent (juce::MidiMessage::noteOff (1, static_cast<int> (note)), samplePosition);
+
+    soundingNotes.reset();
 }
 
 void MidiFilePlayer::fillMidiBuffer (juce::MidiBuffer& midiMessages, int numSamples) noexcept
@@ -121,7 +143,7 @@ void MidiFilePlayer::fillMidiBuffer (juce::MidiBuffer& midiMessages, int numSamp
         || (seq != nullptr && seq->version != lastAudioSequenceVersion))
     {
         if (wasPlaying)
-            midiMessages.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+            releaseSoundingNotes (midiMessages, 0);
 
         playheadSeconds = 0.0;
         nextEventIndex = 0;
@@ -132,7 +154,7 @@ void MidiFilePlayer::fillMidiBuffer (juce::MidiBuffer& midiMessages, int numSamp
     {
         if (wasPlaying)
         {
-            midiMessages.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+            releaseSoundingNotes (midiMessages, 0);
             playheadSeconds = 0.0;
             nextEventIndex = 0;
         }
@@ -164,6 +186,7 @@ void MidiFilePlayer::fillMidiBuffer (juce::MidiBuffer& midiMessages, int numSamp
                 const int offset = static_cast<int> (std::llround ((evt.timeSeconds - playheadSeconds) * sampleRate));
                 const int localSample = juce::jlimit (sampleCursor, numSamples - 1, sampleCursor + offset);
                 midiMessages.addEvent (evt.message, localSample);
+                trackSoundingNote (evt.message);
             }
             ++nextEventIndex;
         }
@@ -177,7 +200,7 @@ void MidiFilePlayer::fillMidiBuffer (juce::MidiBuffer& midiMessages, int numSamp
         if (playheadSeconds >= duration - 1.0e-9)
         {
             const int endSample = juce::jlimit (0, numSamples - 1, sampleCursor > 0 ? sampleCursor - 1 : 0);
-            midiMessages.addEvent (juce::MidiMessage::allNotesOff (1), endSample);
+            releaseSoundingNotes (midiMessages, endSample);
             playheadSeconds = 0.0;
             nextEventIndex = 0;
 

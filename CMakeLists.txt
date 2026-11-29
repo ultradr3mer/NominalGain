@@ -130,6 +130,8 @@ target_link_libraries(NominalGainRender
 
 add_executable(NominalGainTests
     tests/SynthEngineTests.cpp
+    tests/MidiFilePlayerTests.cpp
+    src/plugin/MidiFilePlayer.cpp
 )
 
 target_include_directories(NominalGainTests

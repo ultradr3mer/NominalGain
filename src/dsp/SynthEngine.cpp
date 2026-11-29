@@ -51,6 +51,7 @@ void SynthEngine::reset() noexcept
         voice.reset();
     reverb.reset();
     reverbScratchBuffer.clear();
+    reverbTailSilent = true;
 }
 
 void SynthEngine::setParameters (const SynthParameters& newParameters) noexcept
@@ -147,8 +148,14 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         ++midiIt;
     }
 
+    // Reverb fully off and its tail has decayed: skip the reverb entirely (dry ducking is 0 then).
+    const bool reverbIdle = ! parameters.reverbEnabled && reverbTailSilent
+                            && ! reverbSendSmoother.isSmoothing() && ! dryDuckSmoother.isSmoothing();
+    if (reverbIdle)
+        reverbMixSmoother.skip (numSamples);
+
     // Apply stereo reverb across chunks bounded by pre-allocated reverbScratchBuffer.
-    int reverbOffset = 0;
+    int reverbOffset = reverbIdle ? numSamples : 0;
     while (reverbOffset < numSamples)
     {
         const int chunk = std::min (numSamples - reverbOffset, maximumBlockSize);
@@ -178,6 +185,11 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
         reverb.processStereo (reverbScratchBuffer.getWritePointer (0),
                               reverbScratchBuffer.getWritePointer (1),
                               chunk);
+
+        // Once the send is closed, watch the wet output until it has decayed below -100 dBFS.
+        reverbTailSilent = ! reverbSendSmoother.isSmoothing()
+                           && reverbSendSmoother.getCurrentValue() <= 0.0f
+                           && reverbScratchBuffer.getMagnitude (0, chunk) < 1.0e-5f;
 
         // Dry ducking follows mix only while reverb is enabled, so "off" leaves the dry signal untouched
         // while the wet tail (send already faded out) keeps ringing at the current mix.

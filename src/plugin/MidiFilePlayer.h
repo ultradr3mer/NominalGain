@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <bitset>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -54,7 +55,11 @@ public:
     void fillMidiBuffer (juce::MidiBuffer& midiMessages, int numSamples) noexcept;
 
 private:
+    static constexpr int kDrumChannel = 10;
+
     void pruneRetiredSequences() noexcept;
+    void trackSoundingNote (const juce::MidiMessage& message) noexcept;
+    void releaseSoundingNotes (juce::MidiBuffer& midiMessages, int samplePosition) noexcept;
 
     std::atomic<const SequenceData*> activeSequence { nullptr };
     std::atomic<std::uint64_t> audioAckVersion { 0 };
@@ -75,6 +80,7 @@ private:
     size_t nextEventIndex { 0 };
     std::uint64_t lastAudioSequenceVersion { 0 };
     bool wasPlaying { false };
+    std::bitset<128> soundingNotes;
 };
 
 } // namespace nominalgain::plugin
