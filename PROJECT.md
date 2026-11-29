@@ -32,9 +32,11 @@ This file records the concept, the decisions made so far and their reasons, and 
 | D11 | **Third-party plugin hosting is out of scope for v1.** | Keeps v1 finishable. Possible later milestone. |
 | D12 | **Project name: NominalGain**, folder `/home/clara/source/NominalGain` | Chosen by the developer. |
 
-## 3. Sound target (measured, not guessed)
+## 3. Sound target
 
-The reference recording was analyzed with tools (librosa, basic-pitch, spectrograms). The full report is in `reference/analysis/REPORT.md`. The parts that matter for the synth:
+### 3.1 Tool-based signal analysis (`reference/analysis/REPORT.md`, 2026-11-28)
+
+The reference recording `reference/recording/2026-11-28 03-11-23.m4a` was analyzed with Python tools (librosa, basic-pitch, spectrograms). The full report is in `reference/analysis/REPORT.md`. The parts that matter for the synth:
 
 - **Oscillator: saw wave.** Measured harmonic levels relative to the fundamental: h2 −5.5 dB, h3 −8.4 dB, h4 −13.2 dB. That's almost exactly an ideal saw (−6 / −9.5 / −12). Even harmonics are present, so it is **not** a square, and not a sine. A square/pulse option is fine as a second waveform, but the **default is saw**.
 - **Filter: resonant low-pass.** Above the 4th harmonic the overtones fall off faster than a raw saw (h6–h8 about 5–7 dB below ideal), so a low-pass filter is at work.
@@ -49,6 +51,26 @@ The reference recording was analyzed with tools (librosa, basic-pitch, spectrogr
 - **Out of scope for the sound:** the distorted hardcore kick, bass, drums and FX in the reference. Only the lead pluck is the target.
 
 Reference files: the original recording is `reference/recording/2026-11-28 03-11-23.m4a`. Everything derived from it is in `reference/analysis/`: `REPORT.md`, `notes.md`, `lead_melody_mono.mid` (extracted hook), `bass_line_mono.mid`, `lead_melody_preview.wav` (a crude saw render of the MIDI, **not** the real sound), `spectrogram_full.png`, `zoom_intro_0-4s.png` (the lead alone) and more. `README.md` has the full index.
+
+### 3.2 Listening-based audio analysis (Antigravity session, 2026-11-28)
+
+A separate direct listening analysis (Antigravity session `3177a78a`) identified a classic **2000s/2010s Uplifting-Trance / Hands-Up / Eurodance** VST architecture (comparable to Sylenth1, reFX Nexus, Access Virus TI, Reveal Sound Spire):
+
+- **Synth Engine (per voice):**
+  - **Supersaw oscillator stack:** 5–7 detuned sawtooth oscillators (~15–35 % detune) with wide stereo unison spread, optionally layered with an octave-higher voice or a nasal square/pulse mid layer for upper-mid bite.
+  - **Per-note resonant low-pass filter (SVF / Biquad, 12 or 24 dB/oct):** strong cutoff sweep from the intro into the breakdown/drop, plus slight resonance.
+  - **Fast Filter-ADSR:** `Attack` ~0–5 ms, `Decay` ~150–300 ms, reduced `Sustain`, giving every note a bright transient pluck without blurring fast sequences.
+  - **Amp-ADSR:** short attack, precise release (~50–150 ms) to leave room for delay and reverb tails.
+- **FX Bus:**
+  - **Tempo-synced stereo delay** (e.g. dotted 1/8 or 3/16) filling gaps between melody notes.
+  - **Bright reverb** (~1.5–2.5 s tail) with a low-cut filter to keep the low end clean.
+  - **4/4 Sidechain-Ducking / Envelope-Shaper:** pumps lead, pads, and reverb in quarter-note sync with the kick from the drop onward.
+- **Musical & Arrangement Context (from the listening analysis):**
+  - **Tempo:** ~138–142 BPM in 4/4 (Four-on-the-Floor kick, offbeat hi-hats, claps on 2 & 4, offbeat/rolling bass).
+  - **Harmony:** classic 4-bar minor cadence **`i – ♭VI – ♭III – ♭VII`** (e.g. Dm–B♭–F–C or Am–F–C–G), repeating as an 8-bar question/answer phrase.
+  - **Melody:** driving 8th/16th-note arpeggio movement over chord tones + minor-scale passing tones, using immediate 1–2-bar motif repetition/sequencing.
+
+*(Note: §3.1 and §3.2 differ on tempo, cadence, and unison width—§3.1 measured ~165 BPM and `Gm – F – Dm – E♭` from `reference/recording/2026-11-28 03-11-23.m4a`, whereas §3.2 comes from the listening analysis at ~138–142 BPM and `i – ♭VI – ♭III – ♭VII`. See Open Questions §9.12 on how to reconcile both in the synth scope.)*
 
 ## 4. Scope of v1
 
@@ -130,21 +152,22 @@ Neither the coding agent nor its reviewers can hear audio. "Sounds good" can't b
 - **Rust rewrite or second UI with GPUI** (Zed's GPU UI framework) and **nih-plug**. Attractive for developer experience, but fewer ready-made DSP parts, and embedding GPUI inside a host-provided plugin window is unproven. Revisit after v1.
 - **CLAP** format via `clap-juce-extensions`.
 - **Hosting third-party plugins** (CLAP first) inside the app, e.g. to compare against free Linux synths **Surge XT** or **Vital**, which can both make this kind of pluck. Their plugin windows would open as separate floating windows.
-- Arpeggiator / step pattern (the reference is an 8th-note arpeggio), unison/supersaw, more presets.
+- Arpeggiator / step pattern (the reference is an 8th-note arpeggio), unison/supersaw (5–7 voices + stereo spread, §3.2), tempo-synced stereo delay (§3.2), 4/4 sidechain ducking (§3.2), more presets (unless promoted into v1 via Open Question 12).
 
 ## 9. Open questions
 
 1. ~~Project name~~: decided, **NominalGain** (D12).
 2. **Licence.** JUCE is dual-licensed (AGPLv3 or commercial, with a free tier for small or hobby use; check current terms). This only matters if the plugin will be published or sold. Decide before any release.
 3. **JUCE source:** CMake `FetchContent` pinned to a release tag (default) vs a git submodule.
-4. **Filter type:** Moog-style ladder (`juce::dsp::LadderFilter`) vs state-variable (`StateVariableTPTFilter`). Default: ladder. Maybe offer both if cheap.
-5. **Reverb quality:** `juce::Reverb` (Freeverb-style, simple, default) vs something better later.
+4. **Filter type:** Moog-style ladder (`juce::dsp::LadderFilter`) vs state-variable / biquad (`StateVariableTPTFilter`, as identified in §3.2). Default: ladder (or `StateVariableTPTFilter` if choosing §3.2's SVF path); offering a 12/24 dB SVF + ladder switch is cheap.
+5. **Reverb quality:** `juce::Reverb` (Freeverb-style, simple, default) vs something better later (with optional low-cut as noted in §3.2).
 6. **UI look:** flat dark theme by default? Knobs vs horizontal sliders? Blender-like panels? The developer wants "tidy". A short mock or screenshot should be shown before polishing.
 7. **GPU rendering:** use JUCE's OpenGL context from the start, or only if the UI feels slow? Default: start without, measure, add if needed.
 8. **Which DAW for plugin testing** on Linux: Reaper, Bitwig, Ardour or Carla? (Not installed yet as far as known.) The standalone build is enough for v1.
 9. **Velocity → filter:** should harder notes also open the filter more? Default: yes, with a modest amount.
 10. **Hardware MIDI keyboard:** does the developer have one to test with? If not, the computer keyboard + on-screen keys are the primary inputs.
 11. ~~Repository~~: decided. Local git repo, branch `main`, initialized 2026-11-29. No remote yet; **don't push or add a remote without asking.**
+12. **v1 scope vs. §3.2 Trance/Hands-Up architecture:** keep v1 minimal as written in §4 (single anti-aliased saw/square + LPF + Reverb only, Gm–F–Dm–E♭ chord pads, then add Supersaw, Tempo-Stereo-Delay, and Sidechain-Ducking in a post-v1 milestone), OR include Supersaw (5–7 voices + detune/spread), SVF/Biquad LPF, Tempo-Stereo-Delay, Sidechain-Ducking, and `i–bVI–bIII–bVII` pads directly in v1 (e.g. M2/M3)? Default per §1/§6.5: keep M0–M1 minimal vertical slice first, then decide before M2/M3.
 
 ## 10. Milestones
 
