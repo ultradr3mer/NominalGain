@@ -52,6 +52,7 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> filterEnvAmountSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> reverbSendSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> reverbMixSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dryDuckSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoother;
 };
 

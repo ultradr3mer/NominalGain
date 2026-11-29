@@ -30,6 +30,7 @@ void SynthEngine::prepare (double newSampleRate, int maxBlockSize)
     filterEnvAmountSmoother.reset (sampleRate, kSmoothingTimeSeconds);
     reverbSendSmoother.reset (sampleRate, kSmoothingTimeSeconds);
     reverbMixSmoother.reset (sampleRate, kSmoothingTimeSeconds);
+    dryDuckSmoother.reset (sampleRate, kSmoothingTimeSeconds);
     outputGainSmoother.reset (sampleRate, kSmoothingTimeSeconds);
 
     cutoffSmoother.setCurrentAndTargetValue (juce::jlimit (20.0f, 20000.0f, parameters.cutoffHz));
@@ -37,6 +38,7 @@ void SynthEngine::prepare (double newSampleRate, int maxBlockSize)
     filterEnvAmountSmoother.setCurrentAndTargetValue (juce::jlimit (-4.0f, 6.0f, parameters.filterEnvOctaves));
     reverbSendSmoother.setCurrentAndTargetValue (parameters.reverbEnabled ? 1.0f : 0.0f);
     reverbMixSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 1.0f, parameters.reverbMix));
+    dryDuckSmoother.setCurrentAndTargetValue (parameters.reverbEnabled ? juce::jlimit (0.0f, 1.0f, parameters.reverbMix) : 0.0f);
     outputGainSmoother.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (parameters.outputGainDb, -100.0f));
 
     reset();
@@ -67,6 +69,7 @@ void SynthEngine::setParameters (const SynthParameters& newParameters) noexcept
     filterEnvAmountSmoother.setTargetValue (clampedEnvOct);
     reverbSendSmoother.setTargetValue (parameters.reverbEnabled ? 1.0f : 0.0f);
     reverbMixSmoother.setTargetValue (clampedMix);
+    dryDuckSmoother.setTargetValue (parameters.reverbEnabled ? clampedMix : 0.0f);
     outputGainSmoother.setTargetValue (targetGain);
 
     updateReverbParameters (parameters.reverbSize);
@@ -176,32 +179,34 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
                               reverbScratchBuffer.getWritePointer (1),
                               chunk);
 
-        if (reverbMixSmoother.isSmoothing())
+        // Dry ducking follows mix only while reverb is enabled, so "off" leaves the dry signal untouched
+        // while the wet tail (send already faded out) keeps ringing at the current mix.
+        if (reverbMixSmoother.isSmoothing() || dryDuckSmoother.isSmoothing())
         {
             for (int i = 0; i < chunk; ++i)
             {
                 const float mix = reverbMixSmoother.getNextValue();
+                const float dryScale = 1.0f - 0.35f * dryDuckSmoother.getNextValue();
                 for (int ch = 0; ch < numChannels; ++ch)
                 {
                     const int revCh = std::min (ch, 1);
                     const float dry = buffer.getSample (ch, reverbOffset + i);
                     const float wet = reverbScratchBuffer.getSample (revCh, i);
-                    buffer.setSample (ch, reverbOffset + i, dry * (1.0f - 0.35f * mix) + wet * mix);
+                    buffer.setSample (ch, reverbOffset + i, dry * dryScale + wet * mix);
                 }
             }
         }
         else
         {
             const float mix = reverbMixSmoother.getCurrentValue();
-            if (mix > 1.0e-5f)
+            const float duck = dryDuckSmoother.getCurrentValue();
+            for (int ch = 0; ch < numChannels; ++ch)
             {
-                const float dryScale = 1.0f - 0.35f * mix;
-                for (int ch = 0; ch < numChannels; ++ch)
-                {
-                    const int revCh = std::min (ch, 1);
-                    buffer.applyGain (ch, reverbOffset, chunk, dryScale);
+                const int revCh = std::min (ch, 1);
+                if (duck > 1.0e-5f)
+                    buffer.applyGain (ch, reverbOffset, chunk, 1.0f - 0.35f * duck);
+                if (mix > 1.0e-5f)
                     buffer.addFrom (ch, reverbOffset, reverbScratchBuffer, revCh, 0, chunk, mix);
-                }
             }
         }
 

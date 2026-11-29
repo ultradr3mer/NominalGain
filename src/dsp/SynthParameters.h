@@ -40,7 +40,7 @@ struct SynthParameters
     float ampSustain { 0.05f };
     float ampReleaseMs { 85.0f };
 
-    bool reverbEnabled { true };
+    bool reverbEnabled { false };       // off by default: keeps the M2 sound and old saved states unchanged
     float reverbMix { 0.22f };          // [0, 1]
     float reverbSize { 0.55f };         // [0, 1]
 
