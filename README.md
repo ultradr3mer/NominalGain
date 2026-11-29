@@ -2,9 +2,56 @@
 
 A synthesizer plugin (VST3/LV2) and standalone desktop app for Linux, built with C++ and JUCE. Its first goal is to recreate one specific lead sound: a bright saw pluck taken from a recording.
 
-**Status (2026-11-29):** planning done, no code yet. Next step: milestone **M0** in [PROJECT.md](PROJECT.md).
+**Status (2026-11-29):** Milestone **M0 (Skeleton)** complete — CMake + JUCE 8 (`8.0.17-security`) builds Standalone, VST3, and LV2 on Linux Mint. Next step: milestone **M1** in [PROJECT.md](PROJECT.md).
 
-**For agents:** read [PROJECT.md](PROJECT.md) first. It holds the concept, every decision made so far with its reason, scope, architecture, rules, verification approach and open questions. This README only explains *what is where*.
+**For agents:** read [PROJECT.md](PROJECT.md) first. It holds the concept, every decision made so far with its reason, scope, architecture, rules, verification approach and open questions. This README only explains *what is where* and how to build and run it.
+
+## Build & Run (Linux Mint / Ubuntu)
+
+### 1. System packages
+
+```bash
+sudo apt update && sudo apt install -y \
+  build-essential cmake ninja-build git pkg-config \
+  libasound2-dev libjack-jackd2-dev \
+  libfreetype-dev libfontconfig1-dev \
+  libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+  libxinerama-dev libxrandr-dev libxrender-dev \
+  libglu1-mesa-dev mesa-common-dev ladspa-sdk
+```
+
+(`JUCE_WEB_BROWSER=0` and `JUCE_USE_CURL=0` are set in `CMakeLists.txt`, so WebKit and libcurl dev packages are not required.)
+
+### 2. Configure & Build
+
+```bash
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+```
+
+The first configure fetches JUCE `8.0.17-security` via CMake `FetchContent` into `build/_deps/`.
+
+### 3. Build outputs
+
+After building, the targets live under `build/NominalGain_artefacts/Release/`:
+
+- **Standalone:** `build/NominalGain_artefacts/Release/Standalone/NominalGain`
+- **VST3:** `build/NominalGain_artefacts/Release/VST3/NominalGain.vst3`
+- **LV2:** `build/NominalGain_artefacts/Release/LV2/NominalGain.lv2`
+
+Run the standalone app:
+
+```bash
+./build/NominalGain_artefacts/Release/Standalone/NominalGain
+```
+
+Install plugins locally for DAWs:
+
+```bash
+mkdir -p ~/.vst3 ~/.lv2
+cp -r build/NominalGain_artefacts/Release/VST3/NominalGain.vst3 ~/.vst3/
+cp -r build/NominalGain_artefacts/Release/LV2/NominalGain.lv2 ~/.lv2/
+```
 
 ## File index
 
@@ -12,9 +59,13 @@ A synthesizer plugin (VST3/LV2) and standalone desktop app for Linux, built with
 
 | Path | What it is | Why it's here |
 |---|---|---|
-| `README.md` | This file: overview and file index | Orientation for humans and agents |
+| `README.md` | This file: build instructions, overview and file index | Orientation for humans and agents |
 | `.gitignore` | Ignores build output, Python venvs, editor folders, test renders | Keeps the repo clean |
-| `PROJECT.md` | Project spec: concept, decisions D1–D12, measured sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
+| `CMakeLists.txt` | C++20 + JUCE 8 (`8.0.17-security`) CMake build for `NominalGainDSP`, Standalone, VST3, and LV2 | Single build definition |
+| `PROJECT.md` | Project spec: concept, decisions D1–D12, measured & listening sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
+| `src/dsp/` | Pure DSP engine (`SynthEngine`), free of GUI/plugin-host includes | Testable headless core |
+| `src/plugin/` | `NominalGainAudioProcessor` (`juce::AudioProcessor`, bus layout, `processBlock`) | Plugin + standalone audio/MIDI host entry point |
+| `src/ui/` | `NominalGainAudioProcessorEditor` | Plugin + testbench UI |
 | `reference/` | Everything about the target sound. **Read-only input**: don't modify, and don't put build output here. | The sound the synth is meant to recreate, plus how it was measured |
 
 ### `reference/recording/`
@@ -69,7 +120,7 @@ Several scripts assume this specific track (section times, 165 BPM, B♭4 notes)
 
 ## Planned layout (not created yet)
 
-`CMakeLists.txt`, `src/dsp/`, `src/plugin/`, `src/ui/`, `tools/render/`, `tests/`. See PROJECT.md §5. Add each new folder to the index above once it exists.
+`tools/render/`, `tests/`. See PROJECT.md §5. Add each new folder to the index above once it exists.
 
 ## Not in this folder
 
