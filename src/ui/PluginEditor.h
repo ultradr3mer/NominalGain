@@ -38,8 +38,19 @@ private:
     juce::Label waveformLabel;
     juce::Label filterTypeLabel;
 
+    juce::TextButton referencePluckButton { "Reference Pluck" };
+    juce::TextButton openSawButton { "Open Saw" };
+
     juce::Slider cutoffSlider;
     juce::Slider resonanceSlider;
+    juce::Slider filterEnvAmountSlider;
+    juce::Slider velocityToFilterSlider;
+
+    juce::Slider filterAttackSlider;
+    juce::Slider filterDecaySlider;
+    juce::Slider filterSustainSlider;
+    juce::Slider filterReleaseSlider;
+
     juce::Slider ampAttackSlider;
     juce::Slider ampDecaySlider;
     juce::Slider ampSustainSlider;
@@ -48,6 +59,14 @@ private:
 
     juce::Label cutoffLabel;
     juce::Label resonanceLabel;
+    juce::Label filterEnvAmountLabel;
+    juce::Label velocityToFilterLabel;
+
+    juce::Label filterAttackLabel;
+    juce::Label filterDecayLabel;
+    juce::Label filterSustainLabel;
+    juce::Label filterReleaseLabel;
+
     juce::Label ampAttackLabel;
     juce::Label ampDecayLabel;
     juce::Label ampSustainLabel;
@@ -62,6 +81,12 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> filterTypeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> cutoffAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> resonanceAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterEnvAmountAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> velocityToFilterAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterAttackAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterDecayAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterSustainAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterReleaseAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ampAttackAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ampDecayAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ampSustainAttachment;
@@ -76,7 +101,6 @@ private:
         { 'P', 15 }, { ';', 16 }, { '\'', 17 }
     } };
 
-    // Tracks the active MIDI note per key mapping index (-1 if released).
     std::array<int, kKeyMappings.size()> activeTypedNotes {};
     int baseOctaveMidi { 60 }; // C4
 

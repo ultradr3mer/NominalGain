@@ -44,6 +44,7 @@ private:
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> resonanceSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> filterEnvAmountSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoother;
 };
 

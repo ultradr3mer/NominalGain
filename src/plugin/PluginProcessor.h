@@ -15,6 +15,7 @@ public:
     void releaseResources() override;
 
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    using juce::AudioProcessor::processBlock;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
@@ -36,22 +37,32 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    void applyPreset (int index);
+
     juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 private:
+    void setParamValue (const juce::String& paramId, float plainValue);
     nominalgain::dsp::SynthParameters readParametersFromAtomics() const noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
     nominalgain::dsp::SynthEngine synthEngine;
+    int currentProgramIndex { 0 };
 
     std::atomic<float>* waveformParam { nullptr };
     std::atomic<float>* filterTypeParam { nullptr };
     std::atomic<float>* cutoffParam { nullptr };
     std::atomic<float>* resonanceParam { nullptr };
+    std::atomic<float>* filterEnvAmountParam { nullptr };
+    std::atomic<float>* velocityToFilterParam { nullptr };
+    std::atomic<float>* filterAttackParam { nullptr };
+    std::atomic<float>* filterDecayParam { nullptr };
+    std::atomic<float>* filterSustainParam { nullptr };
+    std::atomic<float>* filterReleaseParam { nullptr };
     std::atomic<float>* ampAttackParam { nullptr };
     std::atomic<float>* ampDecayParam { nullptr };
     std::atomic<float>* ampSustainParam { nullptr };

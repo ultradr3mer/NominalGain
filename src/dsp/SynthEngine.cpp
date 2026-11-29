@@ -9,7 +9,7 @@ namespace nominalgain::dsp
 namespace
 {
 constexpr double kSmoothingTimeSeconds = 0.015;
-constexpr int kSubBlockSamples = 32;
+constexpr int kSubBlockSamples = 16;
 } // namespace
 
 void SynthEngine::prepare (double newSampleRate, int maxBlockSize)
@@ -22,10 +22,12 @@ void SynthEngine::prepare (double newSampleRate, int maxBlockSize)
 
     cutoffSmoother.reset (sampleRate, kSmoothingTimeSeconds);
     resonanceSmoother.reset (sampleRate, kSmoothingTimeSeconds);
+    filterEnvAmountSmoother.reset (sampleRate, kSmoothingTimeSeconds);
     outputGainSmoother.reset (sampleRate, kSmoothingTimeSeconds);
 
     cutoffSmoother.setCurrentAndTargetValue (juce::jlimit (20.0f, 20000.0f, parameters.cutoffHz));
     resonanceSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 0.95f, parameters.resonance));
+    filterEnvAmountSmoother.setCurrentAndTargetValue (juce::jlimit (-4.0f, 6.0f, parameters.filterEnvOctaves));
     outputGainSmoother.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (parameters.outputGainDb, -100.0f));
 
     reset();
@@ -44,11 +46,13 @@ void SynthEngine::setParameters (const SynthParameters& newParameters) noexcept
 
     const float clampedCutoff = juce::jlimit (20.0f, 20000.0f, parameters.cutoffHz);
     const float clampedRes = juce::jlimit (0.0f, 0.95f, parameters.resonance);
+    const float clampedEnvOct = juce::jlimit (-4.0f, 6.0f, parameters.filterEnvOctaves);
     const float targetGain = juce::Decibels::decibelsToGain (
         juce::jlimit (-60.0f, 6.0f, parameters.outputGainDb), -60.0f);
 
     cutoffSmoother.setTargetValue (clampedCutoff);
     resonanceSmoother.setTargetValue (clampedRes);
+    filterEnvAmountSmoother.setTargetValue (clampedEnvOct);
     outputGainSmoother.setTargetValue (targetGain);
 }
 
@@ -84,14 +88,16 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
 
             const float cutoff = cutoffSmoother.getNextValue();
             const float res = resonanceSmoother.getNextValue();
+            const float envOct = filterEnvAmountSmoother.getNextValue();
             if (chunk > 1)
             {
                 cutoffSmoother.skip (chunk - 1);
                 resonanceSmoother.skip (chunk - 1);
+                filterEnvAmountSmoother.skip (chunk - 1);
             }
 
             for (auto& voice : voices)
-                voice.renderAndAdd (buffer, sampleCursor, chunk, parameters, cutoff, res);
+                voice.renderAndAdd (buffer, sampleCursor, chunk, parameters, cutoff, res, envOct);
 
             if (outputGainSmoother.isSmoothing())
             {
@@ -169,21 +175,18 @@ void SynthEngine::allNotesOff() noexcept
 
 Voice& SynthEngine::selectVoiceForNote (int midiNote) noexcept
 {
-    // Retrigger matching active note cleanly if already held.
     for (auto& voice : voices)
     {
         if (voice.isActive() && voice.getMidiNote() == midiNote)
             return voice;
     }
 
-    // Prefer an idle voice.
     for (auto& voice : voices)
     {
         if (! voice.isActive())
             return voice;
     }
 
-    // Steal oldest releasing voice first, otherwise oldest active voice.
     Voice* oldestReleasing = nullptr;
     Voice* oldestActive = &voices[0];
 

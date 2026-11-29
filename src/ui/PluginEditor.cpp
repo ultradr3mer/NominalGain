@@ -12,10 +12,10 @@ const juce::Colour kTextPrimary    { 0xffe8ecf2 };
 const juce::Colour kTextSecondary  { 0xff9aa3b2 };
 } // namespace
 
-NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAudioProcessor& processor)
-    : AudioProcessorEditor (&processor),
-      audioProcessor (processor),
-      keyboardComponent (processor.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard)
+NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAudioProcessor& proc)
+    : AudioProcessorEditor (&proc),
+      audioProcessor (proc),
+      keyboardComponent (proc.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard)
 {
     activeTypedNotes.fill (-1);
 
@@ -24,7 +24,7 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     configureComboBox (waveformBox, { "Saw", "Square" });
     configureComboBox (filterTypeBox, { "Ladder 24dB", "SVF 12dB" });
 
-    waveformLabel.setText ("Waveform", juce::dontSendNotification);
+    waveformLabel.setText ("Wave", juce::dontSendNotification);
     waveformLabel.setColour (juce::Label::textColourId, kTextSecondary);
     waveformLabel.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (waveformLabel);
@@ -34,8 +34,27 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     filterTypeLabel.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (filterTypeLabel);
 
+    for (auto* btn : { &referencePluckButton, &openSawButton })
+    {
+        btn->setColour (juce::TextButton::buttonColourId, kPanelColour);
+        btn->setColour (juce::TextButton::textColourOffId, kTextPrimary);
+        btn->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*btn);
+    }
+
+    referencePluckButton.onClick = [this] { audioProcessor.applyPreset (0); };
+    openSawButton.onClick = [this] { audioProcessor.applyPreset (1); };
+
     configureSlider (cutoffSlider, cutoffLabel, "Cutoff");
     configureSlider (resonanceSlider, resonanceLabel, "Resonance");
+    configureSlider (filterEnvAmountSlider, filterEnvAmountLabel, "Env Amt");
+    configureSlider (velocityToFilterSlider, velocityToFilterLabel, "Vel->Flt");
+
+    configureSlider (filterAttackSlider, filterAttackLabel, "Attack");
+    configureSlider (filterDecaySlider, filterDecayLabel, "Decay");
+    configureSlider (filterSustainSlider, filterSustainLabel, "Sustain");
+    configureSlider (filterReleaseSlider, filterReleaseLabel, "Release");
+
     configureSlider (ampAttackSlider, ampAttackLabel, "Attack");
     configureSlider (ampDecaySlider, ampDecayLabel, "Decay");
     configureSlider (ampSustainSlider, ampSustainLabel, "Sustain");
@@ -50,6 +69,18 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
         apvts, "cutoff", cutoffSlider);
     resonanceAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "resonance", resonanceSlider);
+    filterEnvAmountAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "filterEnvAmount", filterEnvAmountSlider);
+    velocityToFilterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "velocityToFilter", velocityToFilterSlider);
+    filterAttackAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "filterAttack", filterAttackSlider);
+    filterDecayAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "filterDecay", filterDecaySlider);
+    filterSustainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "filterSustain", filterSustainSlider);
+    filterReleaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "filterRelease", filterReleaseSlider);
     ampAttackAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "ampAttack", ampAttackSlider);
     ampDecayAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
@@ -67,14 +98,14 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     octaveBadge.setText ("Keys: A-K (Z/X Oct C4)", juce::dontSendNotification);
     addAndMakeVisible (octaveBadge);
 
-    keyboardComponent.setAvailableRange (36, 96); // C2 .. C7
+    keyboardComponent.setAvailableRange (36, 96);
     keyboardComponent.setOctaveForMiddleC (4);
     keyboardComponent.setKeyWidth (24.0f);
     keyboardComponent.setWantsKeyboardFocus (false);
     addAndMakeVisible (keyboardComponent);
 
     setWantsKeyboardFocus (true);
-    setSize (780, 440);
+    setSize (900, 470);
     startTimerHz (15);
 }
 
@@ -99,7 +130,7 @@ void NominalGainAudioProcessorEditor::configureComboBox (juce::ComboBox& box, co
 void NominalGainAudioProcessorEditor::configureSlider (juce::Slider& slider, juce::Label& label, const juce::String& text)
 {
     slider.setSliderStyle (juce::Slider::LinearHorizontal);
-    slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 72, 22);
+    slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 68, 20);
     slider.setColour (juce::Slider::backgroundColourId, kBgColour);
     slider.setColour (juce::Slider::trackColourId, kAccentColour);
     slider.setColour (juce::Slider::thumbColourId, kTextPrimary);
@@ -110,7 +141,7 @@ void NominalGainAudioProcessorEditor::configureSlider (juce::Slider& slider, juc
 
     label.setText (text, juce::dontSendNotification);
     label.setColour (juce::Label::textColourId, kTextSecondary);
-    label.setFont (juce::FontOptions (12.5f));
+    label.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (label);
 }
 
@@ -127,15 +158,17 @@ void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (kTextPrimary);
     g.setFont (juce::FontOptions (19.0f, juce::Font::bold));
-    g.drawText ("NominalGain", 18, 0, 220, 46, juce::Justification::centredLeft);
+    g.drawText ("NominalGain", 18, 0, 180, 46, juce::Justification::centredLeft);
 
     const auto content = getLocalBounds().withTrimmedTop (60).withTrimmedBottom (118).reduced (16, 4);
-    const int halfWidth = (content.getWidth() - 12) / 2;
+    const int gap = 12;
+    const int colWidth = (content.getWidth() - 2 * gap) / 3;
 
-    const auto leftPanel = content.withWidth (halfWidth).toFloat();
-    const auto rightPanel = content.withLeft (content.getX() + halfWidth + 12).toFloat();
+    const auto col1 = content.withWidth (colWidth).toFloat();
+    const auto col2 = content.withX (content.getX() + colWidth + gap).withWidth (colWidth).toFloat();
+    const auto col3 = content.withX (content.getX() + 2 * (colWidth + gap)).withWidth (colWidth).toFloat();
 
-    for (const auto& panel : { leftPanel, rightPanel })
+    for (const auto& panel : { col1, col2, col3 })
     {
         g.setColour (kPanelColour);
         g.fillRoundedRectangle (panel, 8.0f);
@@ -144,55 +177,68 @@ void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
     }
 
     g.setColour (kTextPrimary);
-    g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-    g.drawText ("OSCILLATOR & FILTER", leftPanel.reduced (14, 10).removeFromTop (20), juce::Justification::centredLeft);
-    g.drawText ("AMP ENVELOPE & OUTPUT", rightPanel.reduced (14, 10).removeFromTop (20), juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+    g.drawText ("OSCILLATOR & FILTER", col1.reduced (12, 10).removeFromTop (18), juce::Justification::centredLeft);
+    g.drawText ("FILTER ENVELOPE", col2.reduced (12, 10).removeFromTop (18), juce::Justification::centredLeft);
+    g.drawText ("AMP ENVELOPE & OUTPUT", col3.reduced (12, 10).removeFromTop (18), juce::Justification::centredLeft);
 }
 
 void NominalGainAudioProcessorEditor::resized()
 {
-    octaveBadge.setBounds (getWidth() - 260, 10, 242, 28);
+    referencePluckButton.setBounds (190, 10, 130, 26);
+    openSawButton.setBounds (328, 10, 96, 26);
+    octaveBadge.setBounds (getWidth() - 240, 10, 222, 26);
 
     auto area = getLocalBounds();
     auto keyboardArea = area.removeFromBottom (104).reduced (16, 8);
     keyboardComponent.setBounds (keyboardArea);
 
     auto content = area.withTrimmedTop (60).withTrimmedBottom (8).reduced (16, 4);
-    const int halfWidth = (content.getWidth() - 12) / 2;
+    const int gap = 12;
+    const int colWidth = (content.getWidth() - 2 * gap) / 3;
 
-    auto left = content.withWidth (halfWidth).reduced (14, 12);
-    auto right = content.withLeft (content.getX() + halfWidth + 12).reduced (14, 12);
+    auto col1 = content.withWidth (colWidth).reduced (12, 10);
+    auto col2 = content.withX (content.getX() + colWidth + gap).withWidth (colWidth).reduced (12, 10);
+    auto col3 = content.withX (content.getX() + 2 * (colWidth + gap)).withWidth (colWidth).reduced (12, 10);
 
-    left.removeFromTop (26);
-    right.removeFromTop (26);
+    col1.removeFromTop (24);
+    col2.removeFromTop (24);
+    col3.removeFromTop (24);
 
     auto placeRow = [] (juce::Rectangle<int>& col, juce::Label& lbl, juce::Component& comp)
     {
-        auto row = col.removeFromTop (30);
-        lbl.setBounds (row.removeFromLeft (78));
+        auto row = col.removeFromTop (28);
+        lbl.setBounds (row.removeFromLeft (66));
         comp.setBounds (row);
         col.removeFromTop (8);
     };
 
-    auto comboRow = left.removeFromTop (30);
-    const int colHalf = (comboRow.getWidth() - 10) / 2;
-    auto wavePart = comboRow.withWidth (colHalf);
-    waveformLabel.setBounds (wavePart.removeFromLeft (64));
+    auto comboRow = col1.removeFromTop (26);
+    const int half = (comboRow.getWidth() - 8) / 2;
+    auto wavePart = comboRow.withWidth (half);
+    waveformLabel.setBounds (wavePart.removeFromLeft (40));
     waveformBox.setBounds (wavePart);
 
-    auto filterPart = comboRow.withLeft (comboRow.getX() + colHalf + 10);
-    filterTypeLabel.setBounds (filterPart.removeFromLeft (44));
+    auto filterPart = comboRow.withLeft (comboRow.getX() + half + 8);
+    filterTypeLabel.setBounds (filterPart.removeFromLeft (38));
     filterTypeBox.setBounds (filterPart);
-    left.removeFromTop (12);
+    col1.removeFromTop (10);
 
-    placeRow (left, cutoffLabel, cutoffSlider);
-    placeRow (left, resonanceLabel, resonanceSlider);
-    placeRow (left, outputGainLabel, outputGainSlider);
+    placeRow (col1, cutoffLabel, cutoffSlider);
+    placeRow (col1, resonanceLabel, resonanceSlider);
+    placeRow (col1, filterEnvAmountLabel, filterEnvAmountSlider);
+    placeRow (col1, velocityToFilterLabel, velocityToFilterSlider);
 
-    placeRow (right, ampAttackLabel, ampAttackSlider);
-    placeRow (right, ampDecayLabel, ampDecaySlider);
-    placeRow (right, ampSustainLabel, ampSustainSlider);
-    placeRow (right, ampReleaseLabel, ampReleaseSlider);
+    placeRow (col2, filterAttackLabel, filterAttackSlider);
+    placeRow (col2, filterDecayLabel, filterDecaySlider);
+    placeRow (col2, filterSustainLabel, filterSustainSlider);
+    placeRow (col2, filterReleaseLabel, filterReleaseSlider);
+
+    placeRow (col3, ampAttackLabel, ampAttackSlider);
+    placeRow (col3, ampDecayLabel, ampDecaySlider);
+    placeRow (col3, ampSustainLabel, ampSustainSlider);
+    placeRow (col3, ampReleaseLabel, ampReleaseSlider);
+    placeRow (col3, outputGainLabel, outputGainSlider);
 }
 
 bool NominalGainAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
@@ -259,7 +305,6 @@ void NominalGainAudioProcessorEditor::timerCallback()
 {
     if (! hasKeyboardFocus (true))
     {
-        // Only grab focus automatically if the plugin window itself is active.
         if (auto* peer = getPeer(); peer != nullptr && peer->isFocused())
             grabKeyboardFocus();
     }

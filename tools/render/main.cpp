@@ -20,27 +20,48 @@ struct RenderOptions
     double durationSeconds { 1.0 };
     double tailSeconds { 0.5 };
     double sampleRate { 48000.0 };
-    nominalgain::dsp::SynthParameters params;
+    nominalgain::dsp::SynthParameters params { nominalgain::dsp::SynthParameters::referencePluck() };
 };
 
 void printUsage()
 {
     std::cout << "Usage: NominalGainRender [options]\n"
-              << "  --midi <file.mid>       Input MIDI file (if omitted, renders --note)\n"
-              << "  --note <0..127>         Single MIDI note to render (default: 69 = A4)\n"
-              << "  --duration <sec>        Single-note duration in seconds (default: 1.0)\n"
-              << "  --tail <sec>            Extra render tail after last event (default: 0.5)\n"
-              << "  --out <file.wav>        Output WAV path (default: renders/out.wav)\n"
-              << "  --samplerate <hz>       Sample rate (default: 48000)\n"
-              << "  --waveform <saw|square> Oscillator waveform (default: saw)\n"
-              << "  --filter <ladder|svf>   Filter type (default: ladder)\n"
-              << "  --cutoff <hz>           Filter cutoff Hz (default: 6000)\n"
-              << "  --res <0..0.95>         Filter resonance (default: 0.15)\n"
-              << "  --gain <db>             Output gain dB (default: -6)\n";
+              << "  --midi <file.mid>                Input MIDI file (if omitted, renders --note)\n"
+              << "  --note <0..127>                  Single MIDI note to render (default: 69 = A4)\n"
+              << "  --duration <sec>                 Single-note duration in seconds (default: 1.0)\n"
+              << "  --tail <sec>                     Extra render tail after last event (default: 0.5)\n"
+              << "  --out <file.wav>                 Output WAV path (default: renders/out.wav)\n"
+              << "  --samplerate <hz>                Sample rate (default: 48000)\n"
+              << "  --preset <reference-pluck|open-saw>\n"
+              << "                                   Base preset (default: reference-pluck)\n"
+              << "  --waveform <saw|square>          Oscillator waveform\n"
+              << "  --filter <ladder|svf>            Filter type\n"
+              << "  --cutoff <hz>                    Filter cutoff Hz\n"
+              << "  --res <0..0.95>                  Filter resonance\n"
+              << "  --filter-env-oct <oct>           Filter envelope amount in octaves [-4..6]\n"
+              << "  --filter-attack <ms>             Filter attack ms\n"
+              << "  --filter-decay <ms>              Filter decay ms\n"
+              << "  --filter-sustain <0..1>          Filter sustain level\n"
+              << "  --filter-release <ms>            Filter release ms\n"
+              << "  --vel-to-filter <0..1>           Velocity to filter envelope amount\n"
+              << "  --gain <db>                      Output gain dB\n";
 }
 
 bool parseArgs (int argc, char* argv[], RenderOptions& opts)
 {
+    // Apply --preset first if present so explicit parameter overrides win regardless of order.
+    for (int i = 1; i + 1 < argc; ++i)
+    {
+        if (juce::String (argv[i]) == "--preset")
+        {
+            const auto presetName = juce::String (argv[i + 1]).toLowerCase();
+            if (presetName == "open-saw")
+                opts.params = nominalgain::dsp::SynthParameters::openSaw();
+            else
+                opts.params = nominalgain::dsp::SynthParameters::referencePluck();
+        }
+    }
+
     for (int i = 1; i < argc; ++i)
     {
         const juce::String arg (argv[i]);
@@ -56,6 +77,8 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             printUsage();
             return false;
         }
+        else if (arg == "--preset")
+            (void) nextValue();
         else if (arg == "--midi")
             opts.midiPath = nextValue();
         else if (arg == "--out")
@@ -72,6 +95,18 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             opts.params.cutoffHz = juce::jlimit (20.0f, 20000.0f, nextValue().getFloatValue());
         else if (arg == "--res")
             opts.params.resonance = juce::jlimit (0.0f, 0.95f, nextValue().getFloatValue());
+        else if (arg == "--filter-env-oct")
+            opts.params.filterEnvOctaves = juce::jlimit (-4.0f, 6.0f, nextValue().getFloatValue());
+        else if (arg == "--filter-attack")
+            opts.params.filterAttackMs = juce::jlimit (1.0f, 2000.0f, nextValue().getFloatValue());
+        else if (arg == "--filter-decay")
+            opts.params.filterDecayMs = juce::jlimit (5.0f, 3000.0f, nextValue().getFloatValue());
+        else if (arg == "--filter-sustain")
+            opts.params.filterSustain = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--filter-release")
+            opts.params.filterReleaseMs = juce::jlimit (2.0f, 3000.0f, nextValue().getFloatValue());
+        else if (arg == "--vel-to-filter")
+            opts.params.velocityToFilter = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
         else if (arg == "--gain")
             opts.params.outputGainDb = juce::jlimit (-60.0f, 6.0f, nextValue().getFloatValue());
         else if (arg == "--waveform")

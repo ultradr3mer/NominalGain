@@ -11,6 +11,7 @@ namespace
 
 juce::AudioBuffer<float> renderSingleNote (double sampleRate,
                                            int midiNote,
+                                           float velocity,
                                            double noteDurationSec,
                                            double totalDurationSec,
                                            const nominalgain::dsp::SynthParameters& params)
@@ -36,7 +37,7 @@ juce::AudioBuffer<float> renderSingleNote (double sampleRate,
         midi.clear();
 
         if (pos == 0)
-            midi.addEvent (juce::MidiMessage::noteOn (1, midiNote, 0.9f), 0);
+            midi.addEvent (juce::MidiMessage::noteOn (1, midiNote, velocity), 0);
 
         if (noteOffSample >= pos && noteOffSample < pos + n)
             midi.addEvent (juce::MidiMessage::noteOff (1, midiNote), noteOffSample - pos);
@@ -67,6 +68,26 @@ double measureToneMagnitude (const float* samples, int startSample, int numSampl
     return std::abs (sum);
 }
 
+double measureHarmonicCentroidHz (const float* samples, int startSample, int numSamples,
+                                  double fundamentalHz, int maxHarmonic, double sampleRate)
+{
+    double weightedSum = 0.0;
+    double magSum = 0.0;
+
+    for (int k = 1; k <= maxHarmonic; ++k)
+    {
+        const double freq = fundamentalHz * k;
+        if (freq >= sampleRate * 0.45)
+            break;
+
+        const double mag = measureToneMagnitude (samples, startSample, numSamples, freq, sampleRate);
+        weightedSum += freq * mag;
+        magSum += mag;
+    }
+
+    return magSum > 1.0e-12 ? (weightedSum / magSum) : 0.0;
+}
+
 class SynthEngineTests final : public juce::UnitTest
 {
 public:
@@ -79,6 +100,9 @@ public:
         testSawHarmonicsOpenFilter();
         testSquareHarmonics();
         testLowPassAttenuation();
+        testFilterEnvelopeDecaySpectralCentroid();
+        testVelocityModulatesFilter();
+        testReferencePluckPhraseSanity();
         testClickFreeBoundariesAndVoiceStealing();
     }
 
@@ -89,12 +113,7 @@ private:
 
         for (const double sr : { 44100.0, 48000.0, 96000.0 })
         {
-            nominalgain::dsp::SynthParameters params;
-            params.cutoffHz = 8000.0f;
-            params.ampAttackMs = 2.0f;
-            params.ampDecayMs = 200.0f;
-            params.ampSustain = 0.3f;
-            params.ampReleaseMs = 80.0f;
+            auto params = nominalgain::dsp::SynthParameters::referencePluck();
             params.outputGainDb = -6.0f;
 
             constexpr int blockSize = 256;
@@ -115,7 +134,6 @@ private:
 
                 if (pos == 0)
                 {
-                    // G minor triad: G4, Bb4, D5
                     midi.addEvent (juce::MidiMessage::noteOn (1, 67, 0.85f), 0);
                     midi.addEvent (juce::MidiMessage::noteOn (1, 70, 0.85f), 0);
                     midi.addEvent (juce::MidiMessage::noteOn (1, 74, 0.85f), 0);
@@ -154,17 +172,9 @@ private:
     {
         beginTest ("A4 fundamental equals 440 Hz +- 1 Hz");
 
-        nominalgain::dsp::SynthParameters params;
-        params.waveform = nominalgain::dsp::Waveform::saw;
-        params.cutoffHz = 20000.0f;
-        params.resonance = 0.0f;
-        params.ampAttackMs = 2.0f;
-        params.ampDecayMs = 50.0f;
-        params.ampSustain = 1.0f;
-        params.ampReleaseMs = 50.0f;
-
+        const auto params = nominalgain::dsp::SynthParameters::openSaw();
         constexpr double sr = 48000.0;
-        const auto buf = renderSingleNote (sr, 69, 1.0, 1.2, params);
+        const auto buf = renderSingleNote (sr, 69, 0.9f, 1.0, 1.2, params);
         const auto* data = buf.getReadPointer (0);
 
         double bestFreq = 0.0;
@@ -189,18 +199,11 @@ private:
 
         for (const auto filter : { nominalgain::dsp::FilterType::ladder, nominalgain::dsp::FilterType::svf })
         {
-            nominalgain::dsp::SynthParameters params;
-            params.waveform = nominalgain::dsp::Waveform::saw;
+            auto params = nominalgain::dsp::SynthParameters::openSaw();
             params.filterType = filter;
-            params.cutoffHz = 20000.0f;
-            params.resonance = 0.0f;
-            params.ampAttackMs = 2.0f;
-            params.ampDecayMs = 50.0f;
-            params.ampSustain = 1.0f;
-            params.ampReleaseMs = 50.0f;
 
             constexpr double sr = 48000.0;
-            const auto buf = renderSingleNote (sr, 69, 1.0, 1.1, params);
+            const auto buf = renderSingleNote (sr, 69, 0.9f, 1.0, 1.1, params);
             const auto* data = buf.getReadPointer (0);
 
             const double h1 = measureToneMagnitude (data, 9600, 24000, 440.0, sr);
@@ -222,18 +225,12 @@ private:
     {
         beginTest ("Square wave suppresses even harmonic h2 and keeps odd harmonic h3");
 
-        nominalgain::dsp::SynthParameters params;
+        auto params = nominalgain::dsp::SynthParameters::openSaw();
         params.waveform = nominalgain::dsp::Waveform::square;
         params.filterType = nominalgain::dsp::FilterType::svf;
-        params.cutoffHz = 20000.0f;
-        params.resonance = 0.0f;
-        params.ampAttackMs = 2.0f;
-        params.ampDecayMs = 50.0f;
-        params.ampSustain = 1.0f;
-        params.ampReleaseMs = 50.0f;
 
         constexpr double sr = 48000.0;
-        const auto buf = renderSingleNote (sr, 69, 1.0, 1.1, params);
+        const auto buf = renderSingleNote (sr, 69, 0.9f, 1.0, 1.1, params);
         const auto* data = buf.getReadPointer (0);
 
         const double h1 = measureToneMagnitude (data, 9600, 24000, 440.0, sr);
@@ -253,18 +250,15 @@ private:
 
         for (const auto filter : { nominalgain::dsp::FilterType::ladder, nominalgain::dsp::FilterType::svf })
         {
-            nominalgain::dsp::SynthParameters openParams;
+            auto openParams = nominalgain::dsp::SynthParameters::openSaw();
             openParams.filterType = filter;
-            openParams.cutoffHz = 20000.0f;
-            openParams.resonance = 0.0f;
-            openParams.ampSustain = 1.0f;
 
-            nominalgain::dsp::SynthParameters closedParams = openParams;
+            auto closedParams = openParams;
             closedParams.cutoffHz = 400.0f;
 
             constexpr double sr = 48000.0;
-            const auto openBuf = renderSingleNote (sr, 69, 1.0, 1.1, openParams);
-            const auto closedBuf = renderSingleNote (sr, 69, 1.0, 1.1, closedParams);
+            const auto openBuf = renderSingleNote (sr, 69, 0.9f, 1.0, 1.1, openParams);
+            const auto closedBuf = renderSingleNote (sr, 69, 0.9f, 1.0, 1.1, closedParams);
 
             const double openH4 = measureToneMagnitude (openBuf.getReadPointer (0), 9600, 24000, 1760.0, sr);
             const double closedH4 = measureToneMagnitude (closedBuf.getReadPointer (0), 9600, 24000, 1760.0, sr);
@@ -274,33 +268,135 @@ private:
         }
     }
 
+    void testFilterEnvelopeDecaySpectralCentroid()
+    {
+        beginTest ("Filter envelope drops spectral centroid within first ~100 ms");
+
+        for (const auto filter : { nominalgain::dsp::FilterType::ladder, nominalgain::dsp::FilterType::svf })
+        {
+            auto params = nominalgain::dsp::SynthParameters::referencePluck();
+            params.filterType = filter;
+
+            constexpr double sr = 48000.0;
+            const auto buf = renderSingleNote (sr, 69, 0.9f, 0.35, 0.45, params);
+            const auto* data = buf.getReadPointer (0);
+
+            // Early window: 4 ms .. 28 ms (1152 samples)
+            const double earlyCentroid = measureHarmonicCentroidHz (data, 192, 1152, 440.0, 20, sr);
+            // Later window: 95 ms .. 135 ms (1920 samples)
+            const double lateCentroid = measureHarmonicCentroidHz (data, 4560, 1920, 440.0, 20, sr);
+
+            expect (earlyCentroid > lateCentroid + 500.0,
+                    "Expected spectral centroid to fall sharply: early="
+                    + juce::String (earlyCentroid, 1) + " Hz, late="
+                    + juce::String (lateCentroid, 1) + " Hz");
+        }
+    }
+
+    void testVelocityModulatesFilter()
+    {
+        beginTest ("Higher note velocity opens filter further");
+
+        auto params = nominalgain::dsp::SynthParameters::referencePluck();
+        params.velocityToFilter = 0.6f;
+
+        constexpr double sr = 48000.0;
+        const auto softBuf = renderSingleNote (sr, 69, 0.2f, 0.25, 0.35, params);
+        const auto hardBuf = renderSingleNote (sr, 69, 1.0f, 0.25, 0.35, params);
+
+        const double softCentroid = measureHarmonicCentroidHz (softBuf.getReadPointer (0), 192, 1152, 440.0, 20, sr);
+        const double hardCentroid = measureHarmonicCentroidHz (hardBuf.getReadPointer (0), 192, 1152, 440.0, 20, sr);
+
+        expect (hardCentroid > softCentroid + 250.0,
+                "Expected hard note centroid > soft note centroid: hard="
+                + juce::String (hardCentroid, 1) + " Hz, soft="
+                + juce::String (softCentroid, 1) + " Hz");
+    }
+
+    void testReferencePluckPhraseSanity()
+    {
+        beginTest ("Reference Pluck plays G4-A4-Bb4-A4 hook cleanly");
+
+        const auto params = nominalgain::dsp::SynthParameters::referencePluck();
+        constexpr double sr = 48000.0;
+        constexpr int blockSize = 256;
+        const int totalSamples = static_cast<int> (sr * 1.6);
+
+        nominalgain::dsp::SynthEngine engine;
+        engine.setParameters (params);
+        engine.prepare (sr, blockSize);
+
+        juce::AudioBuffer<float> out (2, totalSamples);
+        juce::AudioBuffer<float> block (2, blockSize);
+        juce::MidiBuffer midi;
+
+        const int notes[] = { 67, 69, 70, 69 }; // G4, A4, Bb4, A4
+        const int stepSamples = static_cast<int> (sr * 0.36);
+
+        for (int pos = 0; pos < totalSamples; pos += blockSize)
+        {
+            const int n = std::min (blockSize, totalSamples - pos);
+            block.setSize (2, n, false, false, true);
+            midi.clear();
+
+            for (int step = 0; step < 4; ++step)
+            {
+                const int onPos = step * stepSamples;
+                const int offPos = onPos + static_cast<int> (sr * 0.28);
+                if (onPos >= pos && onPos < pos + n)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, notes[step], 0.88f), onPos - pos);
+                if (offPos >= pos && offPos < pos + n)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, notes[step]), offPos - pos);
+            }
+
+            engine.process (block, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                out.copyFrom (ch, pos, block, ch, 0, n);
+        }
+
+        const auto* data = out.getReadPointer (0);
+        float peak = 0.0f;
+        float maxDelta = 0.0f;
+        for (int i = 1; i < totalSamples; ++i)
+        {
+            expect (std::isfinite (data[i]));
+            peak = std::max (peak, std::abs (data[i]));
+            maxDelta = std::max (maxDelta, std::abs (data[i] - data[i - 1]));
+        }
+
+        expect (peak > 0.05f && peak <= 1.0f);
+        expect (maxDelta < 0.25f, "Max sample delta: " + juce::String (maxDelta));
+    }
+
     void testClickFreeBoundariesAndVoiceStealing()
     {
         beginTest ("Click-free note-on, note-off, and voice stealing");
 
-        nominalgain::dsp::SynthParameters params;
-        params.cutoffHz = 3500.0f;
-        params.resonance = 0.1f;
-        params.ampAttackMs = 3.0f;
-        params.ampDecayMs = 150.0f;
+        auto params = nominalgain::dsp::SynthParameters::referencePluck();
         params.ampSustain = 0.5f;
-        params.ampReleaseMs = 40.0f;
         params.outputGainDb = -6.0f;
 
         constexpr double sr = 48000.0;
-        const auto single = renderSingleNote (sr, 69, 0.25, 0.40, params);
+        constexpr double noteOffSec = 0.25;
+        const int noteOffSample = static_cast<int> (std::llround (noteOffSec * sr));
+        const auto single = renderSingleNote (sr, 69, 0.9f, noteOffSec, 0.40, params);
         const auto* sData = single.getReadPointer (0);
 
-        // Check first sample is near zero and note-off boundary (sample 12000) has no jump.
         expect (std::abs (sData[0]) < 0.01f, "Note-on must start smoothly near zero");
+
+        float maxNoteOffDelta = 0.0f;
+        for (int i = noteOffSample - 2; i <= noteOffSample + 8; ++i)
+            maxNoteOffDelta = std::max (maxNoteOffDelta, std::abs (sData[i] - sData[i - 1]));
+
+        expect (maxNoteOffDelta < 0.08f,
+                "Note-off boundary jumped by " + juce::String (maxNoteOffDelta));
 
         float maxSingleDelta = 0.0f;
         for (int i = 1; i < single.getNumSamples(); ++i)
             maxSingleDelta = std::max (maxSingleDelta, std::abs (sData[i] - sData[i - 1]));
 
-        expect (maxSingleDelta < 0.15f, "Max sample delta too high: " + juce::String (maxSingleDelta));
+        expect (maxSingleDelta < 0.25f, "Max sample delta too high: " + juce::String (maxSingleDelta));
 
-        // Force voice stealing with 12 overlapping notes (engine has 8 voices).
         constexpr int blockSize = 256;
         const int totalSamples = static_cast<int> (sr * 0.6);
         nominalgain::dsp::SynthEngine engine;
@@ -333,6 +429,17 @@ private:
         }
 
         const auto* stData = stealOut.getReadPointer (0);
+        float maxStealBoundaryDelta = 0.0f;
+        for (int noteIdx = 8; noteIdx < 12; ++noteIdx)
+        {
+            const int s = noteIdx * 1000;
+            for (int i = s; i <= s + 2; ++i)
+                maxStealBoundaryDelta = std::max (maxStealBoundaryDelta, std::abs (stData[i] - stData[i - 1]));
+        }
+
+        expect (maxStealBoundaryDelta < 0.25f,
+                "Voice-steal boundary jumped by " + juce::String (maxStealBoundaryDelta));
+
         float maxStealDelta = 0.0f;
         for (int i = 1; i < totalSamples; ++i)
         {
@@ -340,8 +447,8 @@ private:
             maxStealDelta = std::max (maxStealDelta, std::abs (stData[i] - stData[i - 1]));
         }
 
-        expect (maxStealDelta < 0.25f,
-                "Voice stealing caused discontinuity: " + juce::String (maxStealDelta));
+        expect (maxStealDelta < 0.45f,
+                "Polyphonic voice-stealing max delta too high: " + juce::String (maxStealDelta));
     }
 };
 

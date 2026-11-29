@@ -10,6 +10,12 @@ NominalGainAudioProcessor::NominalGainAudioProcessor()
     filterTypeParam = apvts.getRawParameterValue ("filterType");
     cutoffParam = apvts.getRawParameterValue ("cutoff");
     resonanceParam = apvts.getRawParameterValue ("resonance");
+    filterEnvAmountParam = apvts.getRawParameterValue ("filterEnvAmount");
+    velocityToFilterParam = apvts.getRawParameterValue ("velocityToFilter");
+    filterAttackParam = apvts.getRawParameterValue ("filterAttack");
+    filterDecayParam = apvts.getRawParameterValue ("filterDecay");
+    filterSustainParam = apvts.getRawParameterValue ("filterSustain");
+    filterReleaseParam = apvts.getRawParameterValue ("filterRelease");
     ampAttackParam = apvts.getRawParameterValue ("ampAttack");
     ampDecayParam = apvts.getRawParameterValue ("ampDecay");
     ampSustainParam = apvts.getRawParameterValue ("ampSustain");
@@ -19,68 +25,140 @@ NominalGainAudioProcessor::NominalGainAudioProcessor()
 
 juce::AudioProcessorValueTreeState::ParameterLayout NominalGainAudioProcessor::createParameterLayout()
 {
+    const auto defaults = nominalgain::dsp::SynthParameters::referencePluck();
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "waveform", 1 },
         "Waveform",
         juce::StringArray { "Saw", "Square" },
-        0));
+        static_cast<int> (defaults.waveform)));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "filterType", 1 },
         "Filter Type",
         juce::StringArray { "Ladder", "SVF" },
-        0));
+        static_cast<int> (defaults.filterType)));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "cutoff", 1 },
         "Cutoff",
         juce::NormalisableRange<float> (20.0f, 20000.0f, 1.0f, 0.25f),
-        6000.0f,
+        defaults.cutoffHz,
         juce::AudioParameterFloatAttributes().withLabel ("Hz")));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "resonance", 1 },
         "Resonance",
         juce::NormalisableRange<float> (0.0f, 0.95f, 0.01f),
-        0.15f));
+        defaults.resonance));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "filterEnvAmount", 1 },
+        "Filter Env",
+        juce::NormalisableRange<float> (-4.0f, 6.0f, 0.05f),
+        defaults.filterEnvOctaves,
+        juce::AudioParameterFloatAttributes().withLabel ("oct")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "velocityToFilter", 1 },
+        "Vel -> Filter",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        defaults.velocityToFilter));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "filterAttack", 1 },
+        "Filter Attack",
+        juce::NormalisableRange<float> (1.0f, 2000.0f, 0.5f, 0.35f),
+        defaults.filterAttackMs,
+        juce::AudioParameterFloatAttributes().withLabel ("ms")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "filterDecay", 1 },
+        "Filter Decay",
+        juce::NormalisableRange<float> (5.0f, 3000.0f, 1.0f, 0.35f),
+        defaults.filterDecayMs,
+        juce::AudioParameterFloatAttributes().withLabel ("ms")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "filterSustain", 1 },
+        "Filter Sustain",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        defaults.filterSustain));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "filterRelease", 1 },
+        "Filter Release",
+        juce::NormalisableRange<float> (2.0f, 3000.0f, 1.0f, 0.35f),
+        defaults.filterReleaseMs,
+        juce::AudioParameterFloatAttributes().withLabel ("ms")));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "ampAttack", 1 },
         "Amp Attack",
         juce::NormalisableRange<float> (1.0f, 2000.0f, 0.5f, 0.35f),
-        2.0f,
+        defaults.ampAttackMs,
         juce::AudioParameterFloatAttributes().withLabel ("ms")));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "ampDecay", 1 },
         "Amp Decay",
         juce::NormalisableRange<float> (5.0f, 3000.0f, 1.0f, 0.35f),
-        260.0f,
+        defaults.ampDecayMs,
         juce::AudioParameterFloatAttributes().withLabel ("ms")));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "ampSustain", 1 },
         "Amp Sustain",
         juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
-        0.20f));
+        defaults.ampSustain));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "ampRelease", 1 },
         "Amp Release",
         juce::NormalisableRange<float> (2.0f, 3000.0f, 1.0f, 0.35f),
-        80.0f,
+        defaults.ampReleaseMs,
         juce::AudioParameterFloatAttributes().withLabel ("ms")));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "outputGain", 1 },
         "Output Gain",
         juce::NormalisableRange<float> (-60.0f, 6.0f, 0.1f),
-        -6.0f,
+        defaults.outputGainDb,
         juce::AudioParameterFloatAttributes().withLabel ("dB")));
 
     return { params.begin(), params.end() };
+}
+
+void NominalGainAudioProcessor::setParamValue (const juce::String& paramId, float plainValue)
+{
+    if (auto* param = apvts.getParameter (paramId))
+        param->setValueNotifyingHost (param->convertTo0to1 (plainValue));
+}
+
+void NominalGainAudioProcessor::applyPreset (int index)
+{
+    const auto preset = (index == 1)
+                            ? nominalgain::dsp::SynthParameters::openSaw()
+                            : nominalgain::dsp::SynthParameters::referencePluck();
+
+    currentProgramIndex = (index == 1) ? 1 : 0;
+
+    setParamValue ("waveform", static_cast<float> (static_cast<int> (preset.waveform)));
+    setParamValue ("filterType", static_cast<float> (static_cast<int> (preset.filterType)));
+    setParamValue ("cutoff", preset.cutoffHz);
+    setParamValue ("resonance", preset.resonance);
+    setParamValue ("filterEnvAmount", preset.filterEnvOctaves);
+    setParamValue ("velocityToFilter", preset.velocityToFilter);
+    setParamValue ("filterAttack", preset.filterAttackMs);
+    setParamValue ("filterDecay", preset.filterDecayMs);
+    setParamValue ("filterSustain", preset.filterSustain);
+    setParamValue ("filterRelease", preset.filterReleaseMs);
+    setParamValue ("ampAttack", preset.ampAttackMs);
+    setParamValue ("ampDecay", preset.ampDecayMs);
+    setParamValue ("ampSustain", preset.ampSustain);
+    setParamValue ("ampRelease", preset.ampReleaseMs);
+    setParamValue ("outputGain", preset.outputGainDb);
 }
 
 nominalgain::dsp::SynthParameters NominalGainAudioProcessor::readParametersFromAtomics() const noexcept
@@ -94,6 +172,12 @@ nominalgain::dsp::SynthParameters NominalGainAudioProcessor::readParametersFromA
                        : nominalgain::dsp::FilterType::ladder;
     p.cutoffHz = cutoffParam->load (std::memory_order_relaxed);
     p.resonance = resonanceParam->load (std::memory_order_relaxed);
+    p.filterEnvOctaves = filterEnvAmountParam->load (std::memory_order_relaxed);
+    p.velocityToFilter = velocityToFilterParam->load (std::memory_order_relaxed);
+    p.filterAttackMs = filterAttackParam->load (std::memory_order_relaxed);
+    p.filterDecayMs = filterDecayParam->load (std::memory_order_relaxed);
+    p.filterSustain = filterSustainParam->load (std::memory_order_relaxed);
+    p.filterReleaseMs = filterReleaseParam->load (std::memory_order_relaxed);
     p.ampAttackMs = ampAttackParam->load (std::memory_order_relaxed);
     p.ampDecayMs = ampDecayParam->load (std::memory_order_relaxed);
     p.ampSustain = ampSustainParam->load (std::memory_order_relaxed);
@@ -129,23 +213,22 @@ double NominalGainAudioProcessor::getTailLengthSeconds() const
 
 int NominalGainAudioProcessor::getNumPrograms()
 {
-    return 1;
+    return 2;
 }
 
 int NominalGainAudioProcessor::getCurrentProgram()
 {
-    return 0;
+    return currentProgramIndex;
 }
 
 void NominalGainAudioProcessor::setCurrentProgram (int index)
 {
-    juce::ignoreUnused (index);
+    applyPreset (index);
 }
 
 const juce::String NominalGainAudioProcessor::getProgramName (int index)
 {
-    juce::ignoreUnused (index);
-    return {};
+    return index == 1 ? "Open Saw" : "Reference Pluck";
 }
 
 void NominalGainAudioProcessor::changeProgramName (int index, const juce::String& newName)

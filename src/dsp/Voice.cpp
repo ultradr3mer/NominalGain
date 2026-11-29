@@ -12,6 +12,7 @@ void Voice::prepare (double newSampleRate, int maxBlockSize)
     maximumBlockSize = maxBlockSize > 0 ? maxBlockSize : 512;
 
     oscillator.prepare (sampleRate);
+    filterEnv.setSampleRate (sampleRate);
     ampEnv.setSampleRate (sampleRate);
 
     const juce::dsp::ProcessSpec monoSpec {
@@ -20,9 +21,7 @@ void Voice::prepare (double newSampleRate, int maxBlockSize)
         1u
     };
 
-    ladderFilter.prepare (monoSpec);
-    ladderFilter.setMode (juce::dsp::LadderFilterMode::LPF24);
-    ladderFilter.setDrive (1.0f);
+    ladderFilter.prepare (sampleRate);
 
     svfFilter.prepare (monoSpec);
     svfFilter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
@@ -38,6 +37,7 @@ void Voice::reset() noexcept
     oscillator.reset (0.0);
     ladderFilter.reset();
     svfFilter.reset();
+    filterEnv.reset();
     ampEnv.reset();
 
     active = false;
@@ -70,11 +70,14 @@ void Voice::noteOn (int newMidiNote, float newVelocity, std::uint64_t newStartOr
 
     ladderFilter.reset();
     svfFilter.reset();
-    currentFilterType = params.filterType;
 
+    filterEnv.reset();
     ampEnv.reset();
-    lastAttackMs = -1.0f;
+    lastAmpAttackMs = -1.0f;
+    lastFilterAttackMs = -1.0f;
     updateAdsrParameters (params);
+
+    filterEnv.noteOn();
     ampEnv.noteOn();
 }
 
@@ -84,40 +87,46 @@ void Voice::noteOff() noexcept
         return;
 
     releasing = true;
+    filterEnv.noteOff();
     ampEnv.noteOff();
 }
 
-void Voice::applyParameters (const SynthParameters& params, float cutoffHz, float resonanceNorm) noexcept
+void Voice::applyFilterParameters (FilterType filterType, float cutoffHz, float resonanceNorm) noexcept
 {
-    oscillator.setWaveform (params.waveform);
-    currentFilterType = params.filterType;
-
     const float clampedCutoff = juce::jlimit (20.0f, static_cast<float> (sampleRate * 0.45), cutoffHz);
     const float clampedRes = juce::jlimit (0.0f, 0.95f, resonanceNorm);
 
-    ladderFilter.setCutoffFrequencyHz (clampedCutoff);
-    ladderFilter.setResonance (clampedRes);
-
-    // Map normalized resonance [0, 0.95] to SVF Q [0.707, 6.0].
-    const float svfQ = 0.70710678f + clampedRes * 5.5f;
-    svfFilter.setCutoffFrequency (clampedCutoff);
-    svfFilter.setResonance (svfQ);
-
-    if (! active)
-        updateAdsrParameters (params);
+    if (filterType == FilterType::ladder)
+    {
+        ladderFilter.setCutoffFrequencyHz (clampedCutoff);
+        ladderFilter.setResonance (clampedRes);
+    }
+    else
+    {
+        // Map normalized resonance [0, 0.95] to SVF Q [0.707, 6.0].
+        const float svfQ = 0.70710678f + clampedRes * 5.5f;
+        svfFilter.setCutoffFrequency (clampedCutoff);
+        svfFilter.setResonance (svfQ);
+    }
 }
 
 void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
                           int startSample,
                           int numSamples,
                           const SynthParameters& params,
-                          float cutoffHz,
-                          float resonanceNorm) noexcept
+                          float baseCutoffHz,
+                          float resonanceNorm,
+                          float filterEnvOctaves) noexcept
 {
     if ((! active && stealTailSamplesRemaining <= 0) || numSamples <= 0)
         return;
 
-    applyParameters (params, cutoffHz, resonanceNorm);
+    oscillator.setWaveform (params.waveform);
+    if (! active)
+        updateAdsrParameters (params);
+
+    const float velToFilter = juce::jlimit (0.0f, 1.0f, params.velocityToFilter);
+    const float velScale = (1.0f - velToFilter) + velToFilter * velocity;
 
     int processed = 0;
     while (processed < numSamples)
@@ -130,14 +139,32 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
             for (int i = 0; i < chunk; ++i)
                 mono[i] = oscillator.nextSample();
 
-            juce::dsp::AudioBlock<float> block (monoBuffer);
-            auto subBlock = block.getSubBlock (0, static_cast<size_t> (chunk));
-            juce::dsp::ProcessContextReplacing<float> context (subBlock);
+            // Advance filter envelope across the chunk and use midpoint value for smooth sweeps.
+            float envVal = 0.0f;
+            const int midIndex = chunk / 2;
+            for (int i = 0; i < chunk; ++i)
+            {
+                const float s = filterEnv.getNextSample();
+                if (i == midIndex)
+                    envVal = s;
+            }
 
-            if (currentFilterType == FilterType::ladder)
-                ladderFilter.process (context);
+            const float modOctaves = filterEnvOctaves * envVal * velScale;
+            const float modulatedCutoff = baseCutoffHz * std::exp2 (modOctaves);
+            applyFilterParameters (params.filterType, modulatedCutoff, resonanceNorm);
+
+            if (params.filterType == FilterType::ladder)
+            {
+                for (int i = 0; i < chunk; ++i)
+                    mono[i] = ladderFilter.processSample (mono[i]);
+            }
             else
+            {
+                juce::dsp::AudioBlock<float> block (monoBuffer);
+                auto subBlock = block.getSubBlock (0, static_cast<size_t> (chunk));
+                juce::dsp::ProcessContextReplacing<float> context (subBlock);
                 svfFilter.process (context);
+            }
 
             ampEnv.applyEnvelopeToBuffer (monoBuffer, 0, chunk);
 
@@ -180,30 +207,51 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
 
 void Voice::updateAdsrParameters (const SynthParameters& params) noexcept
 {
-    const float attackMs = std::max (1.0f, params.ampAttackMs);
-    const float decayMs = std::max (1.0f, params.ampDecayMs);
-    const float sustain = juce::jlimit (0.0f, 1.0f, params.ampSustain);
-    const float releaseMs = std::max (2.0f, params.ampReleaseMs);
+    const float ampA = std::max (1.0f, params.ampAttackMs);
+    const float ampD = std::max (1.0f, params.ampDecayMs);
+    const float ampS = juce::jlimit (0.0f, 1.0f, params.ampSustain);
+    const float ampR = std::max (2.0f, params.ampReleaseMs);
 
-    if (juce::approximatelyEqual (attackMs, lastAttackMs)
-        && juce::approximatelyEqual (decayMs, lastDecayMs)
-        && juce::approximatelyEqual (sustain, lastSustain)
-        && juce::approximatelyEqual (releaseMs, lastReleaseMs))
+    if (! juce::approximatelyEqual (ampA, lastAmpAttackMs)
+        || ! juce::approximatelyEqual (ampD, lastAmpDecayMs)
+        || ! juce::approximatelyEqual (ampS, lastAmpSustain)
+        || ! juce::approximatelyEqual (ampR, lastAmpReleaseMs))
     {
-        return;
+        lastAmpAttackMs = ampA;
+        lastAmpDecayMs = ampD;
+        lastAmpSustain = ampS;
+        lastAmpReleaseMs = ampR;
+
+        ampEnv.setParameters (juce::ADSR::Parameters {
+            ampA * 0.001f,
+            ampD * 0.001f,
+            ampS,
+            ampR * 0.001f
+        });
     }
 
-    lastAttackMs = attackMs;
-    lastDecayMs = decayMs;
-    lastSustain = sustain;
-    lastReleaseMs = releaseMs;
+    const float fltA = std::max (1.0f, params.filterAttackMs);
+    const float fltD = std::max (1.0f, params.filterDecayMs);
+    const float fltS = juce::jlimit (0.0f, 1.0f, params.filterSustain);
+    const float fltR = std::max (2.0f, params.filterReleaseMs);
 
-    ampEnv.setParameters (juce::ADSR::Parameters {
-        attackMs * 0.001f,
-        decayMs * 0.001f,
-        sustain,
-        releaseMs * 0.001f
-    });
+    if (! juce::approximatelyEqual (fltA, lastFilterAttackMs)
+        || ! juce::approximatelyEqual (fltD, lastFilterDecayMs)
+        || ! juce::approximatelyEqual (fltS, lastFilterSustain)
+        || ! juce::approximatelyEqual (fltR, lastFilterReleaseMs))
+    {
+        lastFilterAttackMs = fltA;
+        lastFilterDecayMs = fltD;
+        lastFilterSustain = fltS;
+        lastFilterReleaseMs = fltR;
+
+        filterEnv.setParameters (juce::ADSR::Parameters {
+            fltA * 0.001f,
+            fltD * 0.001f,
+            fltS,
+            fltR * 0.001f
+        });
+    }
 }
 
 float Voice::midiNoteToHz (int noteNumber) noexcept

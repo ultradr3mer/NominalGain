@@ -2,7 +2,7 @@
 
 A synthesizer plugin (VST3/LV2) and standalone desktop app for Linux, built with C++ and JUCE. Its first goal is to recreate one specific lead sound: a bright saw pluck taken from a recording.
 
-**Status (2026-11-29):** Milestone **M1 (First sound)** complete — polyphonic PolyBLEP saw/square, Ladder/SVF LPF, Amp ADSR, on-screen + computer keyboard, `NominalGainRender` CLI, and `NominalGainTests` passing. Next step: milestone **M2** in [PROJECT.md](PROJECT.md).
+**Status (2026-11-29):** Milestone **M2 (The pluck)** complete — Filter ADSR + envelope amount + velocity→filter, zero-lag 4-pole `Ladder24Filter` / SVF LPF, `"Reference Pluck"` factory default preset, and passing saw + spectral-centroid filter-envelope tests. Next step: milestone **M3** in [PROJECT.md](PROJECT.md).
 
 **For agents:** read [PROJECT.md](PROJECT.md) first. It holds the concept, every decision made so far with its reason, scope, architecture, rules, verification approach and open questions. This README only explains *what is where* and how to build and run it.
 
@@ -78,7 +78,7 @@ cp -r build/NominalGain_artefacts/Release/LV2/NominalGain.lv2 ~/.lv2/
 | `.gitignore` | Ignores build output, Python venvs, editor folders, test renders | Keeps the repo clean |
 | `CMakeLists.txt` | C++20 + JUCE 8 (`8.0.17-security`) CMake build for `NominalGainDSP`, Standalone, VST3, LV2, `NominalGainRender`, and `NominalGainTests` | Single build definition |
 | `PROJECT.md` | Project spec: concept, decisions D1–D12, measured & listening sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
-| `src/dsp/` | Pure DSP (`SynthParameters`, `PolyBlepOscillator`, `Voice`, `SynthEngine`), free of GUI/plugin-host includes | Testable headless core |
+| `src/dsp/` | Pure DSP (`SynthParameters`, `PolyBlepOscillator`, `Ladder24Filter`, `Voice`, `SynthEngine`), free of GUI/plugin-host includes | Testable headless core |
 | `src/plugin/` | `NominalGainAudioProcessor` (`juce::AudioProcessor`, APVTS parameters, `MidiKeyboardState`, `processBlock`) | Plugin + standalone audio/MIDI host entry point |
 | `src/ui/` | `NominalGainAudioProcessorEditor` (controls, `MidiKeyboardComponent`, computer-keyboard typing) | Plugin + testbench UI |
 | `tools/render/` | Offline WAV renderer CLI (`NominalGainRender`) using `SynthEngine` | Headless MIDI/note rendering for verification |

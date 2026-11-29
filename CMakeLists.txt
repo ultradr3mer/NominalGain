@@ -31,6 +31,7 @@ add_library(NominalGainDSP INTERFACE)
 
 target_sources(NominalGainDSP
     INTERFACE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Ladder24Filter.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/PolyBlepOscillator.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/SynthParameters.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Voice.cpp

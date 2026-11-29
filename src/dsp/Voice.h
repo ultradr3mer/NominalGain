@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
+#include "dsp/Ladder24Filter.h"
 #include "dsp/PolyBlepOscillator.h"
 #include "dsp/SynthParameters.h"
 
@@ -10,7 +11,8 @@ namespace nominalgain::dsp
 {
 
 /**
- * Single polyphonic synth voice: PolyBLEP oscillator -> resonant LPF -> Amp ADSR.
+ * Single polyphonic synth voice:
+ * PolyBLEP oscillator -> resonant LPF (modulated by Filter ADSR) -> Amp ADSR.
  */
 class Voice
 {
@@ -21,14 +23,14 @@ public:
     void noteOn (int newMidiNote, float newVelocity, std::uint64_t newStartOrder,
                  const SynthParameters& params) noexcept;
     void noteOff() noexcept;
-    void applyParameters (const SynthParameters& params, float cutoffHz, float resonanceNorm) noexcept;
 
     void renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
                        int startSample,
                        int numSamples,
                        const SynthParameters& params,
-                       float cutoffHz,
-                       float resonanceNorm) noexcept;
+                       float baseCutoffHz,
+                       float resonanceNorm,
+                       float filterEnvOctaves) noexcept;
 
     bool isActive() const noexcept { return active; }
     bool isReleasing() const noexcept { return active && releasing; }
@@ -38,14 +40,16 @@ public:
 
 private:
     void updateAdsrParameters (const SynthParameters& params) noexcept;
+    void applyFilterParameters (FilterType filterType, float cutoffHz, float resonanceNorm) noexcept;
     static float midiNoteToHz (int noteNumber) noexcept;
 
     double sampleRate { 48000.0 };
     int maximumBlockSize { 512 };
 
     PolyBlepOscillator oscillator;
-    juce::dsp::LadderFilter<float> ladderFilter;
+    Ladder24Filter ladderFilter;
     juce::dsp::StateVariableTPTFilter<float> svfFilter;
+    juce::ADSR filterEnv;
     juce::ADSR ampEnv;
 
     juce::AudioBuffer<float> monoBuffer;
@@ -62,11 +66,15 @@ private:
     int stealTailSamplesRemaining { 0 };
     int stealTailTotalSamples { 96 };
 
-    FilterType currentFilterType { FilterType::ladder };
-    float lastAttackMs { -1.0f };
-    float lastDecayMs { -1.0f };
-    float lastSustain { -1.0f };
-    float lastReleaseMs { -1.0f };
+    float lastAmpAttackMs { -1.0f };
+    float lastAmpDecayMs { -1.0f };
+    float lastAmpSustain { -1.0f };
+    float lastAmpReleaseMs { -1.0f };
+
+    float lastFilterAttackMs { -1.0f };
+    float lastFilterDecayMs { -1.0f };
+    float lastFilterSustain { -1.0f };
+    float lastFilterReleaseMs { -1.0f };
 };
 
 } // namespace nominalgain::dsp
