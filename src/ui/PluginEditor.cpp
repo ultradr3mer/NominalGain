@@ -61,6 +61,62 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     configureSlider (ampReleaseSlider, ampReleaseLabel, "Release");
     configureSlider (outputGainSlider, outputGainLabel, "Gain");
 
+    configureSlider (reverbMixSlider, reverbMixLabel, "Mix");
+    configureSlider (reverbSizeSlider, reverbSizeLabel, "Size");
+    reverbEnabledLabel.setText ("Reverb", juce::dontSendNotification);
+    reverbEnabledLabel.setColour (juce::Label::textColourId, kTextSecondary);
+    reverbEnabledLabel.setFont (juce::FontOptions (12.0f));
+    addAndMakeVisible (reverbEnabledLabel);
+
+    for (auto* toggle : { &reverbEnabledButton, &loopButton })
+    {
+        toggle->setColour (juce::ToggleButton::textColourId, kTextPrimary);
+        toggle->setColour (juce::ToggleButton::tickColourId, kAccentColour);
+        toggle->setColour (juce::ToggleButton::tickDisabledColourId, kTextSecondary);
+        toggle->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*toggle);
+    }
+
+    // MIDI file player bar (free-running: own Play/Stop, tempo from the file).
+    auto& player = audioProcessor.getMidiFilePlayer();
+
+    for (auto* btn : { &loadMidiButton, &playStopButton })
+    {
+        btn->setColour (juce::TextButton::buttonColourId, kBgColour);
+        btn->setColour (juce::TextButton::textColourOffId, kTextPrimary);
+        btn->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*btn);
+    }
+
+    loadMidiButton.onClick = [this] { launchMidiFileChooser(); };
+    playStopButton.onClick = [this]
+    {
+        auto& p = audioProcessor.getMidiFilePlayer();
+        if (p.isPlaying())
+            p.stop();
+        else
+            p.play();
+        updatePlayerControls();
+    };
+
+    loopButton.setToggleState (player.isLooping(), juce::dontSendNotification);
+    loopButton.onClick = [this] { audioProcessor.getMidiFilePlayer().setLooping (loopButton.getToggleState()); };
+
+    midiFileLabel.setColour (juce::Label::textColourId, kTextPrimary);
+    midiFileLabel.setFont (juce::FontOptions (12.5f));
+    midiFileLabel.setMinimumHorizontalScale (0.7f);
+    addAndMakeVisible (midiFileLabel);
+
+    midiTimeLabel.setColour (juce::Label::textColourId, kTextSecondary);
+    midiTimeLabel.setFont (juce::FontOptions (12.5f));
+    midiTimeLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (midiTimeLabel);
+
+    if (player.hasLoadedSequence())
+        midiFileLabel.setText (player.getLoadedFileName(), juce::dontSendNotification);
+    else
+        midiFileLabel.setText ("No MIDI file loaded", juce::dontSendNotification);
+
     waveformAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
         apvts, "waveform", waveformBox);
     filterTypeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
@@ -91,6 +147,12 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
         apvts, "ampRelease", ampReleaseSlider);
     outputGainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "outputGain", outputGainSlider);
+    reverbEnabledAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        apvts, "reverbEnabled", reverbEnabledButton);
+    reverbMixAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "reverbMix", reverbMixSlider);
+    reverbSizeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "reverbSize", reverbSizeSlider);
 
     octaveBadge.setColour (juce::Label::textColourId, kTextSecondary);
     octaveBadge.setFont (juce::FontOptions (12.0f));
@@ -105,7 +167,8 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     addAndMakeVisible (keyboardComponent);
 
     setWantsKeyboardFocus (true);
-    setSize (900, 470);
+    setSize (1120, 520);
+    updatePlayerControls();
     startTimerHz (15);
 }
 
@@ -160,27 +223,65 @@ void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (19.0f, juce::Font::bold));
     g.drawText ("NominalGain", 18, 0, 180, 46, juce::Justification::centredLeft);
 
-    const auto content = getLocalBounds().withTrimmedTop (60).withTrimmedBottom (118).reduced (16, 4);
-    const int gap = 12;
-    const int colWidth = (content.getWidth() - 2 * gap) / 3;
-
-    const auto col1 = content.withWidth (colWidth).toFloat();
-    const auto col2 = content.withX (content.getX() + colWidth + gap).withWidth (colWidth).toFloat();
-    const auto col3 = content.withX (content.getX() + 2 * (colWidth + gap)).withWidth (colWidth).toFloat();
-
-    for (const auto& panel : { col1, col2, col3 })
+    auto drawPanel = [&g] (juce::Rectangle<float> panel)
     {
         g.setColour (kPanelColour);
         g.fillRoundedRectangle (panel, 8.0f);
         g.setColour (kBorderColour);
         g.drawRoundedRectangle (panel, 8.0f, 1.0f);
+    };
+
+    static const char* const titles[kNumColumns] = { "OSCILLATOR & FILTER", "FILTER ENVELOPE",
+                                                     "AMP ENVELOPE & OUTPUT", "REVERB" };
+    for (int i = 0; i < kNumColumns; ++i)
+    {
+        const auto col = getColumnArea (i).toFloat();
+        drawPanel (col);
+        g.setColour (kTextPrimary);
+        g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+        g.drawText (titles[i], col.reduced (12, 10).removeFromTop (18), juce::Justification::centredLeft);
     }
 
-    g.setColour (kTextPrimary);
-    g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
-    g.drawText ("OSCILLATOR & FILTER", col1.reduced (12, 10).removeFromTop (18), juce::Justification::centredLeft);
-    g.drawText ("FILTER ENVELOPE", col2.reduced (12, 10).removeFromTop (18), juce::Justification::centredLeft);
-    g.drawText ("AMP ENVELOPE & OUTPUT", col3.reduced (12, 10).removeFromTop (18), juce::Justification::centredLeft);
+    drawPanel (getPlayerBarArea().toFloat());
+
+    // Playback progress
+    if (! progressBounds.isEmpty())
+    {
+        const auto track = progressBounds.toFloat().withSizeKeepingCentre ((float) progressBounds.getWidth(), 6.0f);
+        g.setColour (kBgColour);
+        g.fillRoundedRectangle (track, 3.0f);
+
+        const auto& player = audioProcessor.getMidiFilePlayer();
+        const double duration = player.getDurationSeconds();
+        if (player.hasLoadedSequence() && duration > 0.0)
+        {
+            const float fraction = (float) juce::jlimit (0.0, 1.0, player.getPositionSeconds() / duration);
+            g.setColour (kAccentColour);
+            g.fillRoundedRectangle (track.withWidth (track.getWidth() * fraction), 3.0f);
+        }
+    }
+}
+
+juce::Rectangle<int> NominalGainAudioProcessorEditor::getContentArea() const
+{
+    auto area = getLocalBounds();
+    area.removeFromBottom (kKeyboardHeight + kPlayerBarHeight);
+    return area.withTrimmedTop (60).reduced (16, 4);
+}
+
+juce::Rectangle<int> NominalGainAudioProcessorEditor::getColumnArea (int index) const
+{
+    const auto content = getContentArea();
+    constexpr int gap = 12;
+    const int colWidth = (content.getWidth() - (kNumColumns - 1) * gap) / kNumColumns;
+    return content.withX (content.getX() + index * (colWidth + gap)).withWidth (colWidth);
+}
+
+juce::Rectangle<int> NominalGainAudioProcessorEditor::getPlayerBarArea() const
+{
+    auto area = getLocalBounds();
+    area.removeFromBottom (kKeyboardHeight);
+    return area.removeFromBottom (kPlayerBarHeight).reduced (16, 4);
 }
 
 void NominalGainAudioProcessorEditor::resized()
@@ -189,21 +290,29 @@ void NominalGainAudioProcessorEditor::resized()
     openSawButton.setBounds (328, 10, 96, 26);
     octaveBadge.setBounds (getWidth() - 240, 10, 222, 26);
 
-    auto area = getLocalBounds();
-    auto keyboardArea = area.removeFromBottom (104).reduced (16, 8);
-    keyboardComponent.setBounds (keyboardArea);
+    keyboardComponent.setBounds (getLocalBounds().removeFromBottom (kKeyboardHeight).reduced (16, 8));
+    keyboardComponent.setKeyWidth ((float) keyboardComponent.getWidth() / 36.0f); // C2..C7 = 36 white keys
 
-    auto content = area.withTrimmedTop (60).withTrimmedBottom (8).reduced (16, 4);
-    const int gap = 12;
-    const int colWidth = (content.getWidth() - 2 * gap) / 3;
+    auto bar = getPlayerBarArea().reduced (10, 7);
+    loadMidiButton.setBounds (bar.removeFromLeft (104));
+    bar.removeFromLeft (8);
+    playStopButton.setBounds (bar.removeFromLeft (72));
+    bar.removeFromLeft (10);
+    loopButton.setBounds (bar.removeFromLeft (70));
+    bar.removeFromLeft (8);
+    midiTimeLabel.setBounds (bar.removeFromRight (110));
+    bar.removeFromRight (8);
+    progressBounds = bar.removeFromRight (260);
+    bar.removeFromRight (12);
+    midiFileLabel.setBounds (bar);
 
-    auto col1 = content.withWidth (colWidth).reduced (12, 10);
-    auto col2 = content.withX (content.getX() + colWidth + gap).withWidth (colWidth).reduced (12, 10);
-    auto col3 = content.withX (content.getX() + 2 * (colWidth + gap)).withWidth (colWidth).reduced (12, 10);
+    auto col1 = getColumnArea (0).reduced (12, 10);
+    auto col2 = getColumnArea (1).reduced (12, 10);
+    auto col3 = getColumnArea (2).reduced (12, 10);
+    auto col4 = getColumnArea (3).reduced (12, 10);
 
-    col1.removeFromTop (24);
-    col2.removeFromTop (24);
-    col3.removeFromTop (24);
+    for (auto* col : { &col1, &col2, &col3, &col4 })
+        col->removeFromTop (24);
 
     auto placeRow = [] (juce::Rectangle<int>& col, juce::Label& lbl, juce::Component& comp)
     {
@@ -239,6 +348,51 @@ void NominalGainAudioProcessorEditor::resized()
     placeRow (col3, ampSustainLabel, ampSustainSlider);
     placeRow (col3, ampReleaseLabel, ampReleaseSlider);
     placeRow (col3, outputGainLabel, outputGainSlider);
+
+    placeRow (col4, reverbEnabledLabel, reverbEnabledButton);
+    placeRow (col4, reverbMixLabel, reverbMixSlider);
+    placeRow (col4, reverbSizeLabel, reverbSizeSlider);
+}
+
+void NominalGainAudioProcessorEditor::launchMidiFileChooser()
+{
+    midiFileChooser = std::make_unique<juce::FileChooser> ("Load MIDI file", juce::File(), "*.mid;*.midi");
+    midiFileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [this] (const juce::FileChooser& chooser)
+                                  {
+                                      const auto file = chooser.getResult();
+                                      if (file == juce::File())
+                                          return;
+
+                                      if (audioProcessor.getMidiFilePlayer().loadFromFile (file))
+                                          midiFileLabel.setText (file.getFileName(), juce::dontSendNotification);
+                                      else
+                                          midiFileLabel.setText ("Could not read " + file.getFileName(),
+                                                                 juce::dontSendNotification);
+                                      updatePlayerControls();
+                                  });
+}
+
+void NominalGainAudioProcessorEditor::updatePlayerControls()
+{
+    const auto& player = audioProcessor.getMidiFilePlayer();
+    const bool loaded = player.hasLoadedSequence();
+
+    playStopButton.setEnabled (loaded);
+    playStopButton.setButtonText (player.isPlaying() ? "Stop" : "Play");
+
+    midiTimeLabel.setText (loaded ? formatTime (player.getPositionSeconds()) + " / " + formatTime (player.getDurationSeconds())
+                                  : juce::String ("--:-- / --:--"),
+                           juce::dontSendNotification);
+    repaint (progressBounds);
+}
+
+juce::String NominalGainAudioProcessorEditor::formatTime (double seconds)
+{
+    const int totalTenths = (int) std::floor (std::max (0.0, seconds) * 10.0);
+    const int minutes = totalTenths / 600;
+    const int secs = (totalTenths / 10) % 60;
+    return juce::String (minutes) + ":" + juce::String (secs).paddedLeft ('0', 2) + "." + juce::String (totalTenths % 10);
 }
 
 bool NominalGainAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
@@ -303,6 +457,8 @@ bool NominalGainAudioProcessorEditor::keyStateChanged (bool /*isKeyDown*/)
 
 void NominalGainAudioProcessorEditor::timerCallback()
 {
+    updatePlayerControls();
+
     if (! hasKeyboardFocus (true))
     {
         if (auto* peer = getPeer(); peer != nullptr && peer->isFocused())
