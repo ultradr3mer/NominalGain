@@ -31,6 +31,17 @@ private:
     void configureSlider (juce::Slider& slider, juce::Label& label, const juce::String& text);
     void releaseAllTypedNotes();
 
+    void launchMidiFileChooser();
+    void updatePlayerControls();
+    juce::Rectangle<int> getContentArea() const;
+    juce::Rectangle<int> getColumnArea (int index) const;
+    juce::Rectangle<int> getPlayerBarArea() const;
+    static juce::String formatTime (double seconds);
+
+    static constexpr int kNumColumns = 4;
+    static constexpr int kKeyboardHeight = 104;
+    static constexpr int kPlayerBarHeight = 48;
+
     NominalGainAudioProcessor& audioProcessor;
 
     juce::ComboBox waveformBox;
@@ -56,6 +67,21 @@ private:
     juce::Slider ampSustainSlider;
     juce::Slider ampReleaseSlider;
     juce::Slider outputGainSlider;
+
+    juce::ToggleButton reverbEnabledButton { "On" };
+    juce::Slider reverbMixSlider;
+    juce::Slider reverbSizeSlider;
+    juce::Label reverbEnabledLabel;
+    juce::Label reverbMixLabel;
+    juce::Label reverbSizeLabel;
+
+    juce::TextButton loadMidiButton { "Load MIDI..." };
+    juce::TextButton playStopButton { "Play" };
+    juce::ToggleButton loopButton { "Loop" };
+    juce::Label midiFileLabel;
+    juce::Label midiTimeLabel;
+    juce::Rectangle<int> progressBounds;
+    std::unique_ptr<juce::FileChooser> midiFileChooser;
 
     juce::Label cutoffLabel;
     juce::Label resonanceLabel;
@@ -92,6 +118,9 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ampSustainAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ampReleaseAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> outputGainAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reverbEnabledAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> reverbMixAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> reverbSizeAttachment;
 
     static constexpr int kNumKeyMappings = 18;
     static constexpr std::array<KeyMapping, kNumKeyMappings> kKeyMappings { {
