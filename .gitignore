@@ -1,0 +1,20 @@
+# Build output
+build/
+build-*/
+cmake-build-*/
+out/
+
+# Python environments (analysis scripts)
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Test renders produced by tools/render (keep reference/ files tracked)
+renders/

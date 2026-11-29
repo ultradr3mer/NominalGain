@@ -1,0 +1,77 @@
+# NominalGain
+
+A synthesizer plugin (VST3/LV2) and standalone desktop app for Linux, built with C++ and JUCE. Its first goal is to recreate one specific lead sound: a bright saw pluck taken from a recording.
+
+**Status (2026-11-29):** planning done, no code yet. Next step: milestone **M0** in [PROJECT.md](PROJECT.md).
+
+**For agents:** read [PROJECT.md](PROJECT.md) first. It holds the concept, every decision made so far with its reason, scope, architecture, rules, verification approach and open questions. This README only explains *what is where*.
+
+## File index
+
+### Top level
+
+| Path | What it is | Why it's here |
+|---|---|---|
+| `README.md` | This file: overview and file index | Orientation for humans and agents |
+| `.gitignore` | Ignores build output, Python venvs, editor folders, test renders | Keeps the repo clean |
+| `PROJECT.md` | Project spec: concept, decisions D1–D12, measured sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
+| `reference/` | Everything about the target sound. **Read-only input**: don't modify, and don't put build output here. | The sound the synth is meant to recreate, plus how it was measured |
+
+### `reference/recording/`
+
+| Path | What it is | Why it's here |
+|---|---|---|
+| `2026-11-28 03-11-23.m4a` | The original recording (51.5 s, OBS capture, AAC 48 kHz stereo) of the track whose lead is the target. Copy; the original stays in `/home/clara/`. | The ground truth. All analysis below is derived from it. |
+
+### `reference/analysis/`: results of the tool-based analysis (2026-11-28)
+
+The analysis was made with Python tools (librosa, basic-pitch, spectrograms), not by listening. Interpretations of instruments are educated guesses; the numbers are measurements.
+
+| Path | What it is | Why it's here |
+|---|---|---|
+| `REPORT.md` | **Main analysis report:** tempo (≈165 BPM), key (G minor), structure with timestamps, loudness, frequency balance, melody, timbre guesses | Summary of the target sound. Start here. |
+| `notes.md` | Tables of every extracted note (time, bar.beat, note, length, confidence) for lead and bass | Detailed note data behind the MIDI files |
+| `lead_melody_mono.mid` | **The lead hook as monophonic MIDI** (G4–A4–B♭4–A4 pattern) | Test input for the synth's MIDI file playback; compare renders against the original |
+| `lead_all_notes.mid` | All notes detected above 250 Hz, polyphonic and noisier (includes arpeggio voices and artifacts) | Raw material if the arpeggio voices are needed |
+| `bass_line_mono.mid` | Bass line, monophonic (roots G → F → D → E♭; in the drop it mostly shows the kick tail) | Context for chord pads and progression |
+| `bass_all_notes.mid` | All notes detected below 220 Hz | Raw bass detection |
+| `lead_melody_preview.wav` | `lead_melody_mono.mid` rendered with a plain saw: **a crude preview, not the real sound** | Lets you hear the extracted notes in any audio player |
+| `bass_line_preview.wav` | `bass_line_mono.mid` rendered with a plain square | Same, for the bass |
+| `melody_plus_bass_preview.wav` | Both previews mixed | Same, together |
+| `analysis.json` | Raw numbers: loudness, tempo candidates, key candidates, band energies, per-second timeline, section boundaries | Machine-readable data for later comparisons |
+| `spectrogram_full.png` | Waveform + log spectrogram + band energy over time for the whole clip, with section boundaries | Visual overview of the structure |
+| `zoom_intro_0-4s.png` | Spectrogram of the intro, where **the lead plays alone** | Best picture of the target timbre: saw harmonics, pluck decay |
+| `zoom_breakdown_14-20s.png` | Spectrogram 14–20 s: noise riser, pulsed bass, lead | Shows the gated bass and the riser |
+| `zoom_drums_enter_25-30s.png` | Spectrogram 25–30 s: kick enters | Kick shape before the drop |
+| `zoom_drop_36-41s.png` | Spectrogram 36–41 s: build, pitch-fall FX, drop | Shows the drop structure |
+| `zoom_drop_lowend_38-40s.png` | Linear-frequency zoom of the drop's low end | Distorted kick tail tuned to ≈B♭1 (57.8 Hz) |
+| `zoom_end_47-51.5s.png` | Spectrogram of the fill and the drop's return | Shows the filtered kick fill |
+| `chroma.png` | Pitch-class content over time | Supports the G minor key estimate |
+
+### `reference/analysis/scripts/`: the analysis tools
+
+Python scripts that produced the files above. They're kept so the analysis can be rerun, applied to other tracks, or used to compare the synth's own renders with the reference (see PROJECT.md §7).
+
+| Path | What it does | Usage |
+|---|---|---|
+| `requirements.txt` | Pinned Python dependencies (Python 3.11; needs `numpy<2` and `setuptools<70` because basic-pitch pulls in TensorFlow) | `uv venv --python 3.11 venv && VIRTUAL_ENV=venv uv pip install -r requirements.txt` (create the venv **outside** the repo or git-ignore it) |
+| `analyze.py` | Duration, loudness (LUFS, peak, crest), stereo, tempo, key, frequency bands, per-second timeline, section boundaries; writes `analysis.json`, `spectrogram_full.png`, `chroma.png` | `python analyze.py track.wav OUTDIR` |
+| `zoom.py` | Renders the zoomed spectrograms with a beat grid | `python zoom.py track.wav OUTDIR` |
+| `melody.py` | Approximates lead/bass stems with filters, runs basic-pitch, writes the `.mid` files and `notes.md` | `python melody.py track.wav OUTDIR WORKDIR` |
+| `sections.py` | Note sequence and dominant bass pitch per section | `python sections.py track.wav OUTDIR` |
+| `precise.py` | Exact BPM from kick onsets, kick-tail pitch and harmonics, tuning offset | `python precise.py track.wav` |
+| `harmonics.py` | Measures the lead's harmonic levels against ideal saw/square, which showed **the lead is a saw** | `python harmonics.py track.wav lead_melody_mono.mid` |
+| `render.py` | Renders the mono MIDI files to the preview WAVs | `python render.py OUTDIR` |
+
+All scripts take a WAV, so decode the recording first:
+`ffmpeg -i "reference/recording/2026-11-28 03-11-23.m4a" -ar 44100 track.wav`.
+Several scripts assume this specific track (section times, 165 BPM, B♭4 notes). Adjust those constants before using them on another track.
+
+## Planned layout (not created yet)
+
+`CMakeLists.txt`, `src/dsp/`, `src/plugin/`, `src/ui/`, `tools/render/`, `tests/`. See PROJECT.md §5. Add each new folder to the index above once it exists.
+
+## Not in this folder
+
+- No git remote. The repo is local only; ask before adding a remote or pushing.
+- The Python venv used for the analysis lived in a temporary folder and isn't part of the project. Recreate it from `requirements.txt`.

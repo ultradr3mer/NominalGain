@@ -1,0 +1,10 @@
+# Python 3.11 venv. numpy<2 and setuptools<70 are needed because basic-pitch pulls in TensorFlow 2.14.
+librosa==0.11.0
+numpy==1.26.4
+scipy==1.17.1
+matplotlib==3.11.2
+soundfile==0.14.0
+pyloudnorm==0.2.0
+pretty-midi==0.2.11.post0
+basic-pitch[onnx]==0.4.0
+setuptools==69.5.1
