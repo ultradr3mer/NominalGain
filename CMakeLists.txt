@@ -7,6 +7,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(NOMINALGAIN_ENABLE_LTO "Enable Link-Time Optimization (use for final release builds)" OFF)
+
+# Keep parallel compiles and links bounded so builds stay responsive on 14 GiB RAM.
+set_property(GLOBAL PROPERTY JOB_POOLS
+    compile=3
+    link=1
+)
+set(CMAKE_JOB_POOL_COMPILE compile)
+set(CMAKE_JOB_POOL_LINK link)
+
 include(FetchContent)
 
 FetchContent_Declare(
@@ -21,6 +31,10 @@ add_library(NominalGainDSP INTERFACE)
 
 target_sources(NominalGainDSP
     INTERFACE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/PolyBlepOscillator.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/SynthParameters.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Voice.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Voice.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/SynthEngine.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/SynthEngine.h
 )
@@ -37,6 +51,11 @@ target_link_libraries(NominalGainDSP
 )
 
 target_compile_features(NominalGainDSP INTERFACE cxx_std_20)
+
+set(NOMINALGAIN_LTO_FLAG "")
+if(NOMINALGAIN_ENABLE_LTO)
+    set(NOMINALGAIN_LTO_FLAG juce::juce_recommended_lto_flags)
+endif()
 
 juce_add_plugin(NominalGain
     COMPANY_NAME "NominalGain"
@@ -71,7 +90,6 @@ target_compile_definitions(NominalGain
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
-        JUCE_DISPLAY_SPLASH_SCREEN=0
 )
 
 target_link_libraries(NominalGain
@@ -80,6 +98,55 @@ target_link_libraries(NominalGain
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
+        ${NOMINALGAIN_LTO_FLAG}
         juce::juce_recommended_warning_flags
 )
+
+add_executable(NominalGainRender
+    tools/render/main.cpp
+)
+
+target_include_directories(NominalGainRender
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(NominalGainRender
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+)
+
+target_link_libraries(NominalGainRender
+    PRIVATE
+        NominalGainDSP
+        juce::juce_audio_formats
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
+
+add_executable(NominalGainTests
+    tests/SynthEngineTests.cpp
+)
+
+target_include_directories(NominalGainTests
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(NominalGainTests
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+)
+
+target_link_libraries(NominalGainTests
+    PRIVATE
+        NominalGainDSP
+        juce::juce_audio_formats
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
+
+enable_testing()
+add_test(NAME NominalGainTests COMMAND NominalGainTests)

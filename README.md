@@ -2,7 +2,7 @@
 
 A synthesizer plugin (VST3/LV2) and standalone desktop app for Linux, built with C++ and JUCE. Its first goal is to recreate one specific lead sound: a bright saw pluck taken from a recording.
 
-**Status (2026-11-29):** Milestone **M0 (Skeleton)** complete — CMake + JUCE 8 (`8.0.17-security`) builds Standalone, VST3, and LV2 on Linux Mint. Next step: milestone **M1** in [PROJECT.md](PROJECT.md).
+**Status (2026-11-29):** Milestone **M1 (First sound)** complete — polyphonic PolyBLEP saw/square, Ladder/SVF LPF, Amp ADSR, on-screen + computer keyboard, `NominalGainRender` CLI, and `NominalGainTests` passing. Next step: milestone **M2** in [PROJECT.md](PROJECT.md).
 
 **For agents:** read [PROJECT.md](PROJECT.md) first. It holds the concept, every decision made so far with its reason, scope, architecture, rules, verification approach and open questions. This README only explains *what is where* and how to build and run it.
 
@@ -26,23 +26,38 @@ sudo apt update && sudo apt install -y \
 
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
+cmake --build build -j 3
 ```
 
-The first configure fetches JUCE `8.0.17-security` via CMake `FetchContent` into `build/_deps/`.
+The first configure fetches JUCE `8.0.17-security` via CMake `FetchContent` into `build/_deps/`. CMake caps compile/link job pools (`compile=3`, `link=1`) and keeps LTO off by default for responsive dev builds; pass `-DNOMINALGAIN_ENABLE_LTO=ON` when packaging a final release build.
 
-### 3. Build outputs
+### 3. Build outputs, Tests & Offline Render
 
-After building, the targets live under `build/NominalGain_artefacts/Release/`:
+After building, the targets live under `build/`:
 
 - **Standalone:** `build/NominalGain_artefacts/Release/Standalone/NominalGain`
 - **VST3:** `build/NominalGain_artefacts/Release/VST3/NominalGain.vst3`
 - **LV2:** `build/NominalGain_artefacts/Release/LV2/NominalGain.lv2`
+- **Offline render CLI:** `build/NominalGainRender`
+- **DSP test suite:** `build/NominalGainTests`
 
 Run the standalone app:
 
 ```bash
 ./build/NominalGain_artefacts/Release/Standalone/NominalGain
+```
+
+Run the automated DSP test suite:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+Render a test note or MIDI file offline at 48 kHz:
+
+```bash
+./build/NominalGainRender --note 69 --duration 1.0 --out renders/a4.wav
+./build/NominalGainRender --midi reference/analysis/lead_melody_mono.mid --out renders/lead.wav
 ```
 
 Install plugins locally for DAWs:
@@ -61,11 +76,13 @@ cp -r build/NominalGain_artefacts/Release/LV2/NominalGain.lv2 ~/.lv2/
 |---|---|---|
 | `README.md` | This file: build instructions, overview and file index | Orientation for humans and agents |
 | `.gitignore` | Ignores build output, Python venvs, editor folders, test renders | Keeps the repo clean |
-| `CMakeLists.txt` | C++20 + JUCE 8 (`8.0.17-security`) CMake build for `NominalGainDSP`, Standalone, VST3, and LV2 | Single build definition |
+| `CMakeLists.txt` | C++20 + JUCE 8 (`8.0.17-security`) CMake build for `NominalGainDSP`, Standalone, VST3, LV2, `NominalGainRender`, and `NominalGainTests` | Single build definition |
 | `PROJECT.md` | Project spec: concept, decisions D1–D12, measured & listening sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
-| `src/dsp/` | Pure DSP engine (`SynthEngine`), free of GUI/plugin-host includes | Testable headless core |
-| `src/plugin/` | `NominalGainAudioProcessor` (`juce::AudioProcessor`, bus layout, `processBlock`) | Plugin + standalone audio/MIDI host entry point |
-| `src/ui/` | `NominalGainAudioProcessorEditor` | Plugin + testbench UI |
+| `src/dsp/` | Pure DSP (`SynthParameters`, `PolyBlepOscillator`, `Voice`, `SynthEngine`), free of GUI/plugin-host includes | Testable headless core |
+| `src/plugin/` | `NominalGainAudioProcessor` (`juce::AudioProcessor`, APVTS parameters, `MidiKeyboardState`, `processBlock`) | Plugin + standalone audio/MIDI host entry point |
+| `src/ui/` | `NominalGainAudioProcessorEditor` (controls, `MidiKeyboardComponent`, computer-keyboard typing) | Plugin + testbench UI |
+| `tools/render/` | Offline WAV renderer CLI (`NominalGainRender`) using `SynthEngine` | Headless MIDI/note rendering for verification |
+| `tests/` | Automated JUCE `UnitTest` suite (`NominalGainTests`) | Headless DSP & render verification |
 | `reference/` | Everything about the target sound. **Read-only input**: don't modify, and don't put build output here. | The sound the synth is meant to recreate, plus how it was measured |
 
 ### `reference/recording/`
@@ -117,10 +134,6 @@ Python scripts that produced the files above. They're kept so the analysis can b
 All scripts take a WAV, so decode the recording first:
 `ffmpeg -i "reference/recording/2026-11-28 03-11-23.m4a" -ar 44100 track.wav`.
 Several scripts assume this specific track (section times, 165 BPM, B♭4 notes). Adjust those constants before using them on another track.
-
-## Planned layout (not created yet)
-
-`tools/render/`, `tests/`. See PROJECT.md §5. Add each new folder to the index above once it exists.
 
 ## Not in this folder
 

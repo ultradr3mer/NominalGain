@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_utils/juce_audio_utils.h>
 #include "dsp/SynthEngine.h"
 
 class NominalGainAudioProcessor final : public juce::AudioProcessor
@@ -34,8 +36,27 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
+    juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
 private:
+    nominalgain::dsp::SynthParameters readParametersFromAtomics() const noexcept;
+
+    juce::AudioProcessorValueTreeState apvts;
+    juce::MidiKeyboardState keyboardState;
     nominalgain::dsp::SynthEngine synthEngine;
+
+    std::atomic<float>* waveformParam { nullptr };
+    std::atomic<float>* filterTypeParam { nullptr };
+    std::atomic<float>* cutoffParam { nullptr };
+    std::atomic<float>* resonanceParam { nullptr };
+    std::atomic<float>* ampAttackParam { nullptr };
+    std::atomic<float>* ampDecayParam { nullptr };
+    std::atomic<float>* ampSustainParam { nullptr };
+    std::atomic<float>* ampReleaseParam { nullptr };
+    std::atomic<float>* outputGainParam { nullptr };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NominalGainAudioProcessor)
 };
