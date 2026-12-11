@@ -2,7 +2,7 @@
 
 A synthesizer plugin (VST3/LV2) and standalone desktop app for Linux, built with C++ and JUCE. Its first goal is to recreate one specific lead sound: a bright saw pluck taken from a recording.
 
-**Status (2026-11-29):** Milestone **M2 (The pluck)** complete — Filter ADSR + envelope amount + velocity→filter, zero-lag 4-pole `Ladder24Filter` / SVF LPF, `"Reference Pluck"` factory default preset, and passing saw + spectral-centroid filter-envelope tests. Next step: milestone **M3** in [PROJECT.md](PROJECT.md).
+**Status (2026-12-11):** Reverb + MIDI file player + in-app **Render WAV...** & shared `OfflineWavRenderer` complete (including `NominalGainRender` CLI flags for reverb and amp ADSR). Next step: Piano Roll + `.nog` format, then sound-tuning iteration.
 
 **For agents:** read [PROJECT.md](PROJECT.md) first. It holds the concept, every decision made so far with its reason, scope, architecture, rules, verification approach and open questions. This README only explains *what is where* and how to build and run it.
 
@@ -53,12 +53,14 @@ Run the automated DSP test suite:
 ctest --test-dir build --output-on-failure
 ```
 
-Render a test note or MIDI file offline at 48 kHz:
+Render a test note or MIDI file offline at 48 kHz (automatically captures amp release + reverb tail unless `--tail` is set):
 
 ```bash
 ./build/NominalGainRender --note 69 --duration 1.0 --out renders/a4.wav
-./build/NominalGainRender --midi reference/analysis/lead_melody_mono.mid --out renders/lead.wav
+./build/NominalGainRender --midi reference/analysis/lead_melody_mono.mid --reverb on --reverb-mix 0.25 --out renders/lead.wav
 ```
+
+Or click **Render WAV...** directly in the app's MIDI player bar to export the loaded sequence using your current live synth settings.
 
 Install plugins locally for DAWs:
 
@@ -78,11 +80,11 @@ cp -r build/NominalGain_artefacts/Release/LV2/NominalGain.lv2 ~/.lv2/
 | `.gitignore` | Ignores build output, Python venvs, editor folders, test renders | Keeps the repo clean |
 | `CMakeLists.txt` | C++20 + JUCE 8 (`8.0.17-security`) CMake build for `NominalGainDSP`, Standalone, VST3, LV2, `NominalGainRender`, and `NominalGainTests` | Single build definition |
 | `PROJECT.md` | Project spec: concept, decisions D1–D12, measured & listening sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
-| `src/dsp/` | Pure DSP (`SynthParameters`, `PolyBlepOscillator`, `Ladder24Filter`, `Voice`, `SynthEngine`), free of GUI/plugin-host includes | Testable headless core |
-| `src/plugin/` | `NominalGainAudioProcessor` (`juce::AudioProcessor`, APVTS parameters, `MidiKeyboardState`, `processBlock`) | Plugin + standalone audio/MIDI host entry point |
-| `src/ui/` | `NominalGainAudioProcessorEditor` (controls, `MidiKeyboardComponent`, computer-keyboard typing) | Plugin + testbench UI |
-| `tools/render/` | Offline WAV renderer CLI (`NominalGainRender`) using `SynthEngine` | Headless MIDI/note rendering for verification |
-| `tests/` | Automated JUCE `UnitTest` suite (`NominalGainTests`) | Headless DSP & render verification |
+| `src/dsp/` | Pure DSP (`SynthParameters`, `PolyBlepOscillator`, `Ladder24Filter`, `Voice`, `SynthEngine`, `SequenceRenderer`), free of GUI/plugin-host includes | Testable headless core |
+| `src/plugin/` | `NominalGainAudioProcessor`, `MidiFilePlayer`, `OfflineWavRenderer` (APVTS, lock-free MIDI playback, 24-bit WAV export) | Plugin + standalone audio/MIDI host entry point |
+| `src/ui/` | `NominalGainAudioProcessorEditor` (controls, reverb, MIDI player + Render WAV bar, `MidiKeyboardComponent`, computer-keyboard typing) | Plugin + testbench UI |
+| `tools/render/` | Offline WAV renderer CLI (`NominalGainRender`) sharing `OfflineWavRenderer` | Headless MIDI/note rendering for verification |
+| `tests/` | Automated JUCE `UnitTest` suite (`SynthEngineTests`, `MidiFilePlayerTests`, `OfflineRenderTests`) | Headless DSP, playback & render verification |
 | `reference/` | Everything about the target sound. **Read-only input**: don't modify, and don't put build output here. | The sound the synth is meant to recreate, plus how it was measured |
 
 ### `reference/recording/`

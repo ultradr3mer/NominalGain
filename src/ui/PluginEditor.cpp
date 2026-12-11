@@ -1,4 +1,5 @@
 #include "ui/PluginEditor.h"
+#include "plugin/OfflineWavRenderer.h"
 #include <cctype>
 
 namespace
@@ -80,7 +81,7 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     // MIDI file player bar (free-running: own Play/Stop, tempo from the file).
     auto& player = audioProcessor.getMidiFilePlayer();
 
-    for (auto* btn : { &loadMidiButton, &playStopButton })
+    for (auto* btn : { &loadMidiButton, &playStopButton, &renderWavButton })
     {
         btn->setColour (juce::TextButton::buttonColourId, kBgColour);
         btn->setColour (juce::TextButton::textColourOffId, kTextPrimary);
@@ -98,6 +99,7 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
             p.play();
         updatePlayerControls();
     };
+    renderWavButton.onClick = [this] { launchWavRenderChooser(); };
 
     loopButton.setToggleState (player.isLooping(), juce::dontSendNotification);
     loopButton.onClick = [this] { audioProcessor.getMidiFilePlayer().setLooping (loopButton.getToggleState()); };
@@ -175,6 +177,8 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
 NominalGainAudioProcessorEditor::~NominalGainAudioProcessorEditor()
 {
     stopTimer();
+    if (renderThread.joinable())
+        renderThread.join();
     releaseAllTypedNotes();
 }
 
@@ -298,11 +302,13 @@ void NominalGainAudioProcessorEditor::resized()
     bar.removeFromLeft (8);
     playStopButton.setBounds (bar.removeFromLeft (72));
     bar.removeFromLeft (10);
-    loopButton.setBounds (bar.removeFromLeft (70));
+    loopButton.setBounds (bar.removeFromLeft (68));
     bar.removeFromLeft (8);
+    renderWavButton.setBounds (bar.removeFromLeft (108));
+    bar.removeFromLeft (10);
     midiTimeLabel.setBounds (bar.removeFromRight (110));
     bar.removeFromRight (8);
-    progressBounds = bar.removeFromRight (260);
+    progressBounds = bar.removeFromRight (210);
     bar.removeFromRight (12);
     midiFileLabel.setBounds (bar);
 
@@ -365,21 +371,114 @@ void NominalGainAudioProcessorEditor::launchMidiFileChooser()
                                           return;
 
                                       if (audioProcessor.getMidiFilePlayer().loadFromFile (file))
+                                      {
+                                          lastLoadedMidiFile = file;
                                           midiFileLabel.setText (file.getFileName(), juce::dontSendNotification);
+                                      }
                                       else
+                                      {
                                           midiFileLabel.setText ("Could not read " + file.getFileName(),
                                                                  juce::dontSendNotification);
+                                      }
                                       updatePlayerControls();
                                   });
+}
+
+void NominalGainAudioProcessorEditor::launchWavRenderChooser()
+{
+    if (renderInProgress.load (std::memory_order_acquire))
+        return;
+
+    const auto sequence = audioProcessor.getMidiFilePlayer().getActiveSequenceSnapshot();
+    if (sequence == nullptr || sequence->events.empty())
+        return;
+
+    juce::File initialTarget = juce::File::getCurrentWorkingDirectory();
+    if (lastLoadedMidiFile != juce::File())
+    {
+        initialTarget = lastLoadedMidiFile.getParentDirectory().getChildFile (
+            lastLoadedMidiFile.getFileNameWithoutExtension() + "_render.wav");
+    }
+    else
+    {
+        const auto baseName = juce::File (sequence->fileName).getFileNameWithoutExtension();
+        initialTarget = initialTarget.getChildFile ((baseName.isNotEmpty() ? baseName : "nominalgain") + "_render.wav");
+    }
+
+    wavExportChooser = std::make_unique<juce::FileChooser> ("Render MIDI to WAV", initialTarget, "*.wav");
+    wavExportChooser->launchAsync (
+        juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+            | juce::FileBrowserComponent::warnAboutOverwriting,
+        [this, sequence] (const juce::FileChooser& chooser)
+        {
+            auto outFile = chooser.getResult();
+            if (outFile == juce::File())
+                return;
+
+            if (outFile.getFileExtension().isEmpty())
+                outFile = outFile.withFileExtension (".wav");
+
+            if (renderThread.joinable())
+                renderThread.join();
+
+            renderInProgress.store (true, std::memory_order_release);
+            updatePlayerControls();
+
+            const auto params = audioProcessor.getParametersSnapshot();
+            const double sampleRate = audioProcessor.getActiveSampleRate();
+            juce::Component::SafePointer<NominalGainAudioProcessorEditor> safeThis (this);
+
+            renderThread = std::thread ([safeThis, sequence, params, sampleRate, outFile]
+            {
+                juce::String error;
+                int renderedSamples = 0;
+                double renderedDuration = 0.0;
+                const bool ok = nominalgain::plugin::OfflineWavRenderer::renderEventsToWavFile (
+                    sequence->events,
+                    sequence->durationSeconds,
+                    -1.0,
+                    sampleRate,
+                    params,
+                    outFile,
+                    &renderedSamples,
+                    &renderedDuration,
+                    &error);
+
+                juce::MessageManager::callAsync ([safeThis, outFile, ok, error, renderedDuration]
+                {
+                    if (safeThis == nullptr)
+                        return;
+
+                    safeThis->renderInProgress.store (false, std::memory_order_release);
+                    if (ok)
+                    {
+                        safeThis->midiFileLabel.setText (
+                            "Saved " + outFile.getFileName() + " (" + formatTime (renderedDuration) + ")",
+                            juce::dontSendNotification);
+                    }
+                    else
+                    {
+                        safeThis->midiFileLabel.setText (
+                            error.isNotEmpty() ? error : "Render failed",
+                            juce::dontSendNotification);
+                    }
+                    safeThis->updatePlayerControls();
+                });
+            });
+        });
 }
 
 void NominalGainAudioProcessorEditor::updatePlayerControls()
 {
     const auto& player = audioProcessor.getMidiFilePlayer();
     const bool loaded = player.hasLoadedSequence();
+    const bool rendering = renderInProgress.load (std::memory_order_acquire);
 
     playStopButton.setEnabled (loaded);
     playStopButton.setButtonText (player.isPlaying() ? "Stop" : "Play");
+
+    renderWavButton.setEnabled (loaded && ! rendering);
+    renderWavButton.setButtonText (rendering ? "Rendering..." : "Render WAV...");
 
     midiTimeLabel.setText (loaded ? formatTime (player.getPositionSeconds()) + " / " + formatTime (player.getDurationSeconds())
                                   : juce::String ("--:-- / --:--"),

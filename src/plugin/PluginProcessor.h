@@ -43,6 +43,8 @@ public:
     juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
     nominalgain::plugin::MidiFilePlayer& getMidiFilePlayer() noexcept { return midiFilePlayer; }
+    nominalgain::dsp::SynthParameters getParametersSnapshot() const noexcept { return readParametersFromAtomics(); }
+    double getActiveSampleRate() const noexcept { return getSampleRate() > 0.0 ? getSampleRate() : 48000.0; }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 

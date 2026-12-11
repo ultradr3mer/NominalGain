@@ -1,7 +1,9 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <memory>
+#include <thread>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "plugin/PluginProcessor.h"
@@ -32,6 +34,7 @@ private:
     void releaseAllTypedNotes();
 
     void launchMidiFileChooser();
+    void launchWavRenderChooser();
     void updatePlayerControls();
     juce::Rectangle<int> getContentArea() const;
     juce::Rectangle<int> getColumnArea (int index) const;
@@ -78,10 +81,15 @@ private:
     juce::TextButton loadMidiButton { "Load MIDI..." };
     juce::TextButton playStopButton { "Play" };
     juce::ToggleButton loopButton { "Loop" };
+    juce::TextButton renderWavButton { "Render WAV..." };
     juce::Label midiFileLabel;
     juce::Label midiTimeLabel;
     juce::Rectangle<int> progressBounds;
     std::unique_ptr<juce::FileChooser> midiFileChooser;
+    std::unique_ptr<juce::FileChooser> wavExportChooser;
+    juce::File lastLoadedMidiFile;
+    std::thread renderThread;
+    std::atomic<bool> renderInProgress { false };
 
     juce::Label cutoffLabel;
     juce::Label resonanceLabel;

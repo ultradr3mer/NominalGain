@@ -1,4 +1,5 @@
 #include "plugin/MidiFilePlayer.h"
+#include "plugin/OfflineWavRenderer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,43 +9,16 @@ namespace nominalgain::plugin
 
 bool MidiFilePlayer::loadFromFile (const juce::File& file)
 {
-    juce::FileInputStream stream (file);
-    if (! stream.openedOk())
+    std::vector<MidiEvent> events;
+    double endSeconds = 0.0;
+    if (! OfflineWavRenderer::loadMidiEventsFromFile (file, events, endSeconds, true))
         return false;
-
-    juce::MidiFile midiFile;
-    if (! midiFile.readFrom (stream))
-        return false;
-
-    midiFile.convertTimestampTicksToSeconds();
-
-    juce::MidiMessageSequence merged;
-    for (int t = 0; t < midiFile.getNumTracks(); ++t)
-    {
-        if (const auto* track = midiFile.getTrack (t))
-            merged.addSequence (*track, 0.0);
-    }
-    merged.updateMatchedPairs();
-    merged.sort();
 
     auto data = std::make_shared<SequenceData>();
     data->version = nextVersion++;
     data->fileName = file.getFileName();
-    data->durationSeconds = std::max (0.1, merged.getEndTime() + 0.25);
-    data->events.reserve (static_cast<size_t> (merged.getNumEvents()));
-
-    for (int i = 0; i < merged.getNumEvents(); ++i)
-    {
-        const auto* holder = merged.getEventPointer (i);
-        if (holder == nullptr)
-            continue;
-
-        // Only notes reach the engine: it ignores pedal/controllers, and file-level "all notes off"
-        // would also cut notes played live. Channel 10 (GM drums) is skipped – it is not a melodic part.
-        const auto& msg = holder->message;
-        if (msg.isNoteOnOrOff() && msg.getChannel() != kDrumChannel)
-            data->events.push_back (MidiEvent { msg.getTimeStamp(), msg });
-    }
+    data->durationSeconds = std::max (0.1, endSeconds + 0.25);
+    data->events = std::move (events);
 
     uiDurationSeconds = data->durationSeconds;
     uiFileName = data->fileName;
@@ -92,6 +66,20 @@ void MidiFilePlayer::setLooping (bool shouldLoop) noexcept
 juce::String MidiFilePlayer::getLoadedFileName() const
 {
     return uiFileName;
+}
+
+std::shared_ptr<const MidiFilePlayer::SequenceData> MidiFilePlayer::getActiveSequenceSnapshot() const noexcept
+{
+    const auto* current = activeSequence.load (std::memory_order_acquire);
+    if (current == nullptr)
+        return {};
+
+    for (auto it = uiOwnedSequences.rbegin(); it != uiOwnedSequences.rend(); ++it)
+    {
+        if (it->get() == current)
+            return *it;
+    }
+    return {};
 }
 
 void MidiFilePlayer::prepare (double newSampleRate) noexcept

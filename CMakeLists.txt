@@ -33,6 +33,8 @@ target_sources(NominalGainDSP
     INTERFACE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Ladder24Filter.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/PolyBlepOscillator.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/SequenceRenderer.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/SequenceRenderer.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/SynthParameters.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Voice.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Voice.h
@@ -77,6 +79,8 @@ target_sources(NominalGain
     PRIVATE
         src/plugin/MidiFilePlayer.cpp
         src/plugin/MidiFilePlayer.h
+        src/plugin/OfflineWavRenderer.cpp
+        src/plugin/OfflineWavRenderer.h
         src/plugin/PluginProcessor.cpp
         src/plugin/PluginProcessor.h
         src/ui/PluginEditor.cpp
@@ -107,6 +111,8 @@ target_link_libraries(NominalGain
 
 add_executable(NominalGainRender
     tools/render/main.cpp
+    src/plugin/OfflineWavRenderer.cpp
+    src/plugin/OfflineWavRenderer.h
 )
 
 target_include_directories(NominalGainRender
@@ -131,7 +137,9 @@ target_link_libraries(NominalGainRender
 add_executable(NominalGainTests
     tests/SynthEngineTests.cpp
     tests/MidiFilePlayerTests.cpp
+    tests/OfflineRenderTests.cpp
     src/plugin/MidiFilePlayer.cpp
+    src/plugin/OfflineWavRenderer.cpp
 )
 
 target_include_directories(NominalGainTests

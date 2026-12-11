@@ -7,6 +7,7 @@
 #include <vector>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
+#include "dsp/SequenceRenderer.h"
 
 namespace nominalgain::plugin
 {
@@ -19,11 +20,7 @@ namespace nominalgain::plugin
 class MidiFilePlayer
 {
 public:
-    struct MidiEvent
-    {
-        double timeSeconds { 0.0 };
-        juce::MidiMessage message;
-    };
+    using MidiEvent = nominalgain::dsp::TimedMidiEvent;
 
     struct SequenceData
     {
@@ -45,6 +42,7 @@ public:
     bool isPlaying() const noexcept { return playing.load (std::memory_order_acquire); }
     bool isLooping() const noexcept { return looping.load (std::memory_order_acquire); }
     bool hasLoadedSequence() const noexcept { return activeSequence.load (std::memory_order_acquire) != nullptr; }
+    std::shared_ptr<const SequenceData> getActiveSequenceSnapshot() const noexcept;
     juce::String getLoadedFileName() const;
     double getDurationSeconds() const noexcept { return uiDurationSeconds; }
     double getPositionSeconds() const noexcept { return displayPositionSeconds.load (std::memory_order_relaxed); }
