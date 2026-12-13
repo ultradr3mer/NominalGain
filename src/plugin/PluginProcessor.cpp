@@ -1,6 +1,8 @@
 #include "plugin/PluginProcessor.h"
 #include "ui/PluginEditor.h"
 
+#include <optional>
+
 NominalGainAudioProcessor::NominalGainAudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
@@ -24,6 +26,19 @@ NominalGainAudioProcessor::NominalGainAudioProcessor()
     reverbMixParam = apvts.getRawParameterValue ("reverbMix");
     reverbSizeParam = apvts.getRawParameterValue ("reverbSize");
     outputGainParam = apvts.getRawParameterValue ("outputGain");
+    unisonVoicesParam = apvts.getRawParameterValue ("unisonVoices");
+    unisonDetuneParam = apvts.getRawParameterValue ("unisonDetune");
+    stereoSpreadParam = apvts.getRawParameterValue ("stereoSpread");
+    midLayerMixParam = apvts.getRawParameterValue ("midLayerMix");
+    reverbLowCutParam = apvts.getRawParameterValue ("reverbLowCut");
+    delayEnabledParam = apvts.getRawParameterValue ("delayEnabled");
+    delayDivisionParam = apvts.getRawParameterValue ("delayDivision");
+    delayFeedbackParam = apvts.getRawParameterValue ("delayFeedback");
+    delayMixParam = apvts.getRawParameterValue ("delayMix");
+    sidechainEnabledParam = apvts.getRawParameterValue ("sidechainEnabled");
+    sidechainDepthParam = apvts.getRawParameterValue ("sidechainDepth");
+    tempoParam = apvts.getRawParameterValue ("tempo");
+    tempoSourceParam = apvts.getRawParameterValue ("tempoSource");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout NominalGainAudioProcessor::createParameterLayout()
@@ -147,6 +162,88 @@ juce::AudioProcessorValueTreeState::ParameterLayout NominalGainAudioProcessor::c
         defaults.outputGainDb,
         juce::AudioParameterFloatAttributes().withLabel ("dB")));
 
+    // Unison / supersaw
+    params.push_back (std::make_unique<juce::AudioParameterInt> (
+        juce::ParameterID { "unisonVoices", 1 },
+        "Unison Voices",
+        1, nominalgain::dsp::Voice::maxUnisonVoices,
+        defaults.unisonVoices));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "unisonDetune", 1 },
+        "Unison Detune",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        defaults.unisonDetune));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "stereoSpread", 1 },
+        "Stereo Spread",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        defaults.stereoSpread));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "midLayerMix", 1 },
+        "Mid Layer",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        defaults.midLayerMix));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "reverbLowCut", 1 },
+        "Reverb Low Cut",
+        juce::NormalisableRange<float> (20.0f, 1000.0f, 1.0f, 0.5f),
+        defaults.reverbLowCutHz,
+        juce::AudioParameterFloatAttributes().withLabel ("Hz")));
+
+    // Delay
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "delayEnabled", 1 },
+        "Delay On",
+        defaults.delayEnabled));
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "delayDivision", 1 },
+        "Delay Time",
+        juce::StringArray { "1/8", "3/16 (dotted 1/8)", "1/4" },
+        static_cast<int> (defaults.delayDivision)));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "delayFeedback", 1 },
+        "Delay Feedback",
+        juce::NormalisableRange<float> (0.0f, 0.85f, 0.01f),
+        defaults.delayFeedback));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "delayMix", 1 },
+        "Delay Mix",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        defaults.delayMix));
+
+    // Sidechain
+    params.push_back (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "sidechainEnabled", 1 },
+        "Sidechain On",
+        defaults.sidechainEnabled));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "sidechainDepth", 1 },
+        "Sidechain Depth",
+        juce::NormalisableRange<float> (0.0f, 0.85f, 0.01f),
+        defaults.sidechainDepth));
+
+    // Tempo
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "tempo", 1 },
+        "Tempo",
+        juce::NormalisableRange<float> (40.0f, 300.0f, 0.1f),
+        defaults.tempoBpm,
+        juce::AudioParameterFloatAttributes().withLabel ("BPM")));
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "tempoSource", 1 },
+        "Tempo Source",
+        juce::StringArray { "Auto", "Manual" },
+        0));
+
     return { params.begin(), params.end() };
 }
 
@@ -156,14 +253,20 @@ void NominalGainAudioProcessor::setParamValue (const juce::String& paramId, floa
         param->setValueNotifyingHost (param->convertTo0to1 (plainValue));
 }
 
+nominalgain::dsp::SynthParameters NominalGainAudioProcessor::getFactoryPreset (int index) noexcept
+{
+    switch (index)
+    {
+        case 1:  return nominalgain::dsp::SynthParameters::openSaw();
+        case 2:  return nominalgain::dsp::SynthParameters::tranceSupersaw();
+        default: return nominalgain::dsp::SynthParameters::referencePluck();
+    }
+}
+
 void NominalGainAudioProcessor::applyPreset (int index)
 {
-    const auto preset = (index == 1)
-                            ? nominalgain::dsp::SynthParameters::openSaw()
-                            : nominalgain::dsp::SynthParameters::referencePluck();
-
-    currentProgramIndex = (index == 1) ? 1 : 0;
-    applySynthParameters (preset);
+    currentProgramIndex = juce::jlimit (0, kNumFactoryPresets - 1, index);
+    applySynthParameters (getFactoryPreset (currentProgramIndex));
 }
 
 void NominalGainAudioProcessor::applySynthParameters (const nominalgain::dsp::SynthParameters& preset)
@@ -186,13 +289,26 @@ void NominalGainAudioProcessor::applySynthParameters (const nominalgain::dsp::Sy
     setParamValue ("reverbMix", preset.reverbMix);
     setParamValue ("reverbSize", preset.reverbSize);
     setParamValue ("outputGain", preset.outputGainDb);
+    setParamValue ("unisonVoices", static_cast<float> (preset.unisonVoices));
+    setParamValue ("unisonDetune", preset.unisonDetune);
+    setParamValue ("stereoSpread", preset.stereoSpread);
+    setParamValue ("midLayerMix", preset.midLayerMix);
+    setParamValue ("reverbLowCut", preset.reverbLowCutHz);
+    setParamValue ("delayEnabled", preset.delayEnabled ? 1.0f : 0.0f);
+    setParamValue ("delayDivision", static_cast<float> (static_cast<int> (preset.delayDivision)));
+    setParamValue ("delayFeedback", preset.delayFeedback);
+    setParamValue ("delayMix", preset.delayMix);
+    setParamValue ("sidechainEnabled", preset.sidechainEnabled ? 1.0f : 0.0f);
+    setParamValue ("sidechainDepth", preset.sidechainDepth);
+    // "tempo" is deliberately not applied: it is a session setting, not part of a sound.
 }
 
 void NominalGainAudioProcessor::pushNogToPlayer (bool keepPlayhead)
 {
     // Keep the playhead only if the pattern is what is already playing.
     const bool keep = keepPlayhead && isNogActiveInPlayer();
-    nogPlayerVersion = midiFilePlayer.loadFromNog (nogSequence, nogName, keep);
+    nogBpm.store (nogSequence.bpm, std::memory_order_relaxed);
+    nogPlayerVersion.store (midiFilePlayer.loadFromNog (nogSequence, nogName, keep), std::memory_order_release);
 
     // An emptied pattern must not leave the player "playing" silently and restart on the next note.
     if (! midiFilePlayer.hasPlayableSequence())
@@ -201,7 +317,31 @@ void NominalGainAudioProcessor::pushNogToPlayer (bool keepPlayhead)
 
 bool NominalGainAudioProcessor::isNogActiveInPlayer() const noexcept
 {
-    return nogPlayerVersion != 0 && midiFilePlayer.getActiveSequenceVersion() == nogPlayerVersion;
+    const auto version = nogPlayerVersion.load (std::memory_order_acquire);
+    return version != 0 && midiFilePlayer.getActiveSequenceVersion() == version;
+}
+
+NominalGainAudioProcessor::TempoOrigin NominalGainAudioProcessor::getEffectiveTempoOrigin() const noexcept
+{
+    if (static_cast<int> (tempoSourceParam->load (std::memory_order_relaxed)) == 1)
+        return TempoOrigin::manual;
+    if (lastHostBpm.load (std::memory_order_relaxed) > 0.0)
+        return TempoOrigin::host;
+    if (isNogActiveInPlayer())
+        return TempoOrigin::pattern;
+    return TempoOrigin::manual;
+}
+
+double NominalGainAudioProcessor::getEffectiveTempoBpm() const noexcept
+{
+    double bpm = static_cast<double> (tempoParam->load (std::memory_order_relaxed));
+    switch (getEffectiveTempoOrigin())
+    {
+        case TempoOrigin::host:    bpm = lastHostBpm.load (std::memory_order_relaxed); break;
+        case TempoOrigin::pattern: bpm = nogBpm.load (std::memory_order_relaxed); break;
+        case TempoOrigin::manual:  break;
+    }
+    return juce::jlimit (40.0, 300.0, bpm);
 }
 
 nominalgain::dsp::SynthParameters NominalGainAudioProcessor::readParametersFromAtomics() const noexcept
@@ -229,6 +369,20 @@ nominalgain::dsp::SynthParameters NominalGainAudioProcessor::readParametersFromA
     p.reverbMix = reverbMixParam->load (std::memory_order_relaxed);
     p.reverbSize = reverbSizeParam->load (std::memory_order_relaxed);
     p.outputGainDb = outputGainParam->load (std::memory_order_relaxed);
+    p.unisonVoices = juce::jlimit (1, nominalgain::dsp::Voice::maxUnisonVoices,
+                                   static_cast<int> (std::lround (unisonVoicesParam->load (std::memory_order_relaxed))));
+    p.unisonDetune = unisonDetuneParam->load (std::memory_order_relaxed);
+    p.stereoSpread = stereoSpreadParam->load (std::memory_order_relaxed);
+    p.midLayerMix = midLayerMixParam->load (std::memory_order_relaxed);
+    p.reverbLowCutHz = reverbLowCutParam->load (std::memory_order_relaxed);
+    p.delayEnabled = delayEnabledParam->load (std::memory_order_relaxed) >= 0.5f;
+    p.delayDivision = static_cast<nominalgain::dsp::DelayDivision> (
+        juce::jlimit (0, 2, static_cast<int> (delayDivisionParam->load (std::memory_order_relaxed))));
+    p.delayFeedback = delayFeedbackParam->load (std::memory_order_relaxed);
+    p.delayMix = delayMixParam->load (std::memory_order_relaxed);
+    p.sidechainEnabled = sidechainEnabledParam->load (std::memory_order_relaxed) >= 0.5f;
+    p.sidechainDepth = sidechainDepthParam->load (std::memory_order_relaxed);
+    p.tempoBpm = tempoParam->load (std::memory_order_relaxed);
     return p;
 }
 
@@ -254,20 +408,15 @@ bool NominalGainAudioProcessor::isMidiEffect() const
 
 double NominalGainAudioProcessor::getTailLengthSeconds() const
 {
-    const double releaseSec = ampReleaseParam->load (std::memory_order_relaxed) / 1000.0;
-    if (reverbEnabledParam->load (std::memory_order_relaxed) < 0.5f)
-        return releaseSec;
-
-    // juce::Reverb (Freeverb) comb feedback = 0.7 + 0.28 * roomSize with ~30 ms comb loops;
-    // estimate the -60 dB decay time from that.
-    const double feedback = 0.7 + 0.28 * juce::jlimit (0.0f, 1.0f, reverbSizeParam->load (std::memory_order_relaxed));
-    const double reverbT60 = 0.03 * std::log (1.0e-3) / std::log (feedback);
-    return releaseSec + reverbT60;
+    auto params = readParametersFromAtomics();
+    params.tempoBpm = static_cast<float> (getEffectiveTempoBpm());
+    // Amp release + delay repeats + reverb T60 (minus the renderer's 0.1 s safety margin).
+    return std::max (0.0, nominalgain::dsp::SequenceRenderer::estimateTailSeconds (params) - 0.1);
 }
 
 int NominalGainAudioProcessor::getNumPrograms()
 {
-    return 2;
+    return kNumFactoryPresets;
 }
 
 int NominalGainAudioProcessor::getCurrentProgram()
@@ -282,7 +431,12 @@ void NominalGainAudioProcessor::setCurrentProgram (int index)
 
 const juce::String NominalGainAudioProcessor::getProgramName (int index)
 {
-    return index == 1 ? "Open Saw" : "Reference Pluck";
+    switch (index)
+    {
+        case 1:  return "Open Saw";
+        case 2:  return "Trance Supersaw";
+        default: return "Reference Pluck";
+    }
 }
 
 void NominalGainAudioProcessor::changeProgramName (int index, const juce::String& newName)
@@ -324,9 +478,43 @@ void NominalGainAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     for (auto ch = totalNumInputChannels; ch < totalNumOutputChannels; ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());
 
+    // Tempo + beat phase for delay and sidechain: host transport first, then the Piano Roll pattern.
+    double hostBpm = 0.0;
+    std::optional<double> hostPpq;
+    if (auto* hostPlayHead = getPlayHead())
+    {
+        if (const auto position = hostPlayHead->getPosition())
+        {
+            if (const auto bpm = position->getBpm())
+                hostBpm = *bpm > 0.0 ? *bpm : 0.0;
+            if (const auto ppq = position->getPpqPosition(); ppq && position->getIsPlaying())
+                hostPpq = *ppq;
+        }
+    }
+    lastHostBpm.store (hostBpm, std::memory_order_relaxed);
+
+    const bool autoTempo = static_cast<int> (tempoSourceParam->load (std::memory_order_relaxed)) == 0;
+    const bool nogPlaying = isNogActiveInPlayer() && midiFilePlayer.isPlaying();
+    const double playerPositionSeconds = midiFilePlayer.getPositionSeconds(); // = start of this block
+
+    auto params = readParametersFromAtomics();
+    params.tempoBpm = static_cast<float> (getEffectiveTempoBpm());
+    if (autoTempo)
+    {
+        if (hostBpm > 0.0)
+        {
+            if (hostPpq.has_value())
+                synthEngine.setBeatPosition (*hostPpq);
+        }
+        else if (nogPlaying)
+        {
+            synthEngine.setBeatPosition (playerPositionSeconds * nogBpm.load (std::memory_order_relaxed) / 60.0);
+        }
+    }
+
     midiFilePlayer.fillMidiBuffer (midiMessages, buffer.getNumSamples());
     keyboardState.processNextMidiBuffer (midiMessages, 0, buffer.getNumSamples(), true);
-    synthEngine.setParameters (readParametersFromAtomics());
+    synthEngine.setParameters (params);
     synthEngine.process (buffer, midiMessages);
 }
 
@@ -362,6 +550,7 @@ void NominalGainAudioProcessor::setStateInformation (const void* data, int sizeI
                 if (auto restored = nominalgain::plugin::NogSequence::fromJsonString (state["nogSequence"].toString()))
                     nogSequence = std::move (*restored);
                 nogName = state.getProperty ("nogName", "Untitled.nog").toString();
+                nogBpm.store (nogSequence.bpm, std::memory_order_relaxed);
                 state.removeProperty ("nogSequence", nullptr);
                 state.removeProperty ("nogName", nullptr);
             }

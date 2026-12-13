@@ -35,6 +35,8 @@ private:
     void timerCallback() override;
     void configureComboBox (juce::ComboBox& box, const juce::StringArray& items);
     void configureSlider (juce::Slider& slider, juce::Label& label, const juce::String& text);
+    void configureLabel (juce::Label& label, const juce::String& text);
+    void updateTempoStatus();
     void releaseAllTypedNotes();
 
     // Chords: every source (mouse on the keyboard, each typed key, each pad) holds
@@ -52,15 +54,16 @@ private:
     void setPianoRollVisible (bool shouldShow);
     std::vector<juce::Component*> getSynthViewComponents();
     juce::Rectangle<int> getContentArea() const;
-    juce::Rectangle<int> getColumnArea (int index) const;
+    juce::Rectangle<int> getPanelArea (int index) const;
     juce::Rectangle<int> getPlayerBarArea() const;
     static juce::String formatTime (double seconds);
 
     static constexpr int kNumColumns = 4;
+    static constexpr int kNumPanels = 8; // 2 rows x 4 columns
     static constexpr int kKeyboardHeight = 104;
     static constexpr int kPlayerBarHeight = 48;
     static constexpr int kChordBarHeight = 44;
-    static constexpr int kSynthViewHeight = 564;
+    static constexpr int kSynthViewHeight = 680;
     static constexpr int kPianoRollViewHeight = 744;
     static constexpr float kChordVelocity = 0.85f;
 
@@ -79,6 +82,38 @@ private:
 
     juce::TextButton referencePluckButton { "Reference Pluck" };
     juce::TextButton openSawButton { "Open Saw" };
+    juce::TextButton tranceSupersawButton { "Trance Supersaw" };
+
+    // Oscillator: unison / supersaw
+    juce::Slider unisonVoicesSlider;
+    juce::Slider unisonDetuneSlider;
+    juce::Slider stereoSpreadSlider;
+    juce::Slider midLayerSlider;
+    juce::Label unisonVoicesLabel;
+    juce::Label unisonDetuneLabel;
+    juce::Label stereoSpreadLabel;
+    juce::Label midLayerLabel;
+
+    // Delay
+    juce::ToggleButton delayEnabledButton { "On" };
+    juce::ComboBox delayDivisionBox;
+    juce::Slider delayFeedbackSlider;
+    juce::Slider delayMixSlider;
+    juce::Label delayEnabledLabel;
+    juce::Label delayDivisionLabel;
+    juce::Label delayFeedbackLabel;
+    juce::Label delayMixLabel;
+
+    // Sidechain + tempo
+    juce::ToggleButton sidechainEnabledButton { "On" };
+    juce::Slider sidechainDepthSlider;
+    juce::Label sidechainEnabledLabel;
+    juce::Label sidechainDepthLabel;
+    juce::ComboBox tempoSourceBox;
+    juce::Slider tempoSlider;
+    juce::Label tempoSourceLabel;
+    juce::Label tempoLabel;
+    juce::Label tempoStatusLabel;
 
     juce::Slider cutoffSlider;
     juce::Slider resonanceSlider;
@@ -99,6 +134,8 @@ private:
     juce::ToggleButton reverbEnabledButton { "On" };
     juce::Slider reverbMixSlider;
     juce::Slider reverbSizeSlider;
+    juce::Slider reverbLowCutSlider;
+    juce::Label reverbLowCutLabel;
     juce::Label reverbEnabledLabel;
     juce::Label reverbMixLabel;
     juce::Label reverbSizeLabel;
@@ -167,6 +204,19 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reverbEnabledAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> reverbMixAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> reverbSizeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> reverbLowCutAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> unisonVoicesAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> unisonDetuneAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> stereoSpreadAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> midLayerAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> delayEnabledAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> delayDivisionAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> delayFeedbackAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> delayMixAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> sidechainEnabledAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sidechainDepthAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> tempoSourceAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> tempoAttachment;
 
     static constexpr int kNumKeyMappings = 18;
     static constexpr std::array<KeyMapping, kNumKeyMappings> kKeyMappings { {

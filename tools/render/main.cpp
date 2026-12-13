@@ -24,6 +24,7 @@ struct RenderOptions
     double tailSeconds { -1.0 }; // < 0 means auto-estimate from amp release + reverb tail
     double sampleRate { 48000.0 };
     bool includeDrums { false };
+    std::optional<double> bpm; // --bpm; else the .nog BPM; else SynthParameters::tempoBpm (140)
     nominalgain::dsp::SynthParameters params { nominalgain::dsp::SynthParameters::referencePluck() };
 };
 
@@ -41,7 +42,7 @@ void printUsage()
               << "  --tail <sec>                     Extra tail in seconds (default: auto from release/reverb)\n"
               << "  --out <file.wav>                 Output WAV path (default: renders/out.wav)\n"
               << "  --samplerate <hz>                Sample rate (default: 48000)\n"
-              << "  --preset <reference-pluck|open-saw>\n"
+              << "  --preset <reference-pluck|open-saw|trance-supersaw>\n"
               << "                                   Base preset (default: reference-pluck)\n"
               << "  --waveform <saw|square>          Oscillator waveform\n"
               << "  --filter <ladder|svf>            Filter type\n"
@@ -60,7 +61,25 @@ void printUsage()
               << "  --reverb <on|off>                Enable stereo reverb\n"
               << "  --reverb-mix <0..1>              Reverb wet mix\n"
               << "  --reverb-size <0..1>             Reverb room size\n"
-              << "  --gain <db>                      Output gain dB\n";
+              << "  --gain <db>                      Output gain dB\n"
+              << "  --unison <1..7>                  Unison (supersaw) voices per note\n"
+              << "  --detune <0..1>                  Unison detune (1 = outer voices +-50 cents)\n"
+              << "  --spread <0..1>                  Unison stereo spread\n"
+              << "  --mid-layer <0..1>               Square one octave up, for upper-mid bite\n"
+              << "  --reverb-low-cut <hz>            High-pass on the reverb return [20..1000]\n"
+              << "  --delay <on|off>                 Tempo-synced stereo ping-pong delay\n"
+              << "  --delay-div <1/8|3/16|1/4>       Delay time (3/16 = dotted 1/8)\n"
+              << "  --delay-feedback <0..0.85>       Delay feedback\n"
+              << "  --delay-mix <0..1>               Delay wet mix\n"
+              << "  --sidechain <on|off>             4/4 sidechain ducking on every quarter note\n"
+              << "  --sidechain-depth <0..0.85>      Sidechain ducking depth\n"
+              << "  --bpm <40..300>                  Tempo for delay/sidechain (default: the .nog BPM, else 140)\n";
+}
+
+bool isOn (const juce::String& value)
+{
+    const auto v = value.trim().toLowerCase();
+    return v == "on" || v == "1" || v == "true";
 }
 
 bool parseArgs (int argc, char* argv[], RenderOptions& opts)
@@ -104,6 +123,8 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             const auto presetName = juce::String (argv[i + 1]).toLowerCase();
             if (presetName == "open-saw")
                 opts.params = nominalgain::dsp::SynthParameters::openSaw();
+            else if (presetName == "trance-supersaw")
+                opts.params = nominalgain::dsp::SynthParameters::tranceSupersaw();
             else
                 opts.params = nominalgain::dsp::SynthParameters::referencePluck();
         }
@@ -169,16 +190,50 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
         else if (arg == "--amp-release")
             opts.params.ampReleaseMs = juce::jlimit (2.0f, 3000.0f, nextValue().getFloatValue());
         else if (arg == "--reverb")
-        {
-            const auto v = nextValue().toLowerCase();
-            opts.params.reverbEnabled = (v == "on" || v == "1" || v == "true");
-        }
+            opts.params.reverbEnabled = isOn (nextValue());
         else if (arg == "--reverb-mix")
             opts.params.reverbMix = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
         else if (arg == "--reverb-size")
             opts.params.reverbSize = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
         else if (arg == "--gain")
             opts.params.outputGainDb = juce::jlimit (-60.0f, 6.0f, nextValue().getFloatValue());
+        else if (arg == "--unison")
+            opts.params.unisonVoices = juce::jlimit (1, 7, nextValue().getIntValue());
+        else if (arg == "--detune")
+            opts.params.unisonDetune = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--spread")
+            opts.params.stereoSpread = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--mid-layer")
+            opts.params.midLayerMix = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--reverb-low-cut")
+            opts.params.reverbLowCutHz = juce::jlimit (20.0f, 1000.0f, nextValue().getFloatValue());
+        else if (arg == "--delay")
+            opts.params.delayEnabled = isOn (nextValue());
+        else if (arg == "--delay-div")
+        {
+            const auto v = nextValue().trim().toLowerCase();
+            if (v == "1/8")
+                opts.params.delayDivision = nominalgain::dsp::DelayDivision::eighth;
+            else if (v == "1/4")
+                opts.params.delayDivision = nominalgain::dsp::DelayDivision::quarter;
+            else if (v == "3/16" || v == "1/8d" || v == "1/8.")
+                opts.params.delayDivision = nominalgain::dsp::DelayDivision::dottedEighth;
+            else
+            {
+                std::cerr << "Unknown --delay-div value: " << v << " (use 1/8, 3/16 or 1/4)\n";
+                return false;
+            }
+        }
+        else if (arg == "--delay-feedback")
+            opts.params.delayFeedback = juce::jlimit (0.0f, 0.85f, nextValue().getFloatValue());
+        else if (arg == "--delay-mix")
+            opts.params.delayMix = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--sidechain")
+            opts.params.sidechainEnabled = isOn (nextValue());
+        else if (arg == "--sidechain-depth")
+            opts.params.sidechainDepth = juce::jlimit (0.0f, 0.85f, nextValue().getFloatValue());
+        else if (arg == "--bpm")
+            opts.bpm = juce::jlimit (40.0, 300.0, nextValue().getDoubleValue());
         else if (arg == "--waveform")
             opts.params.waveform = (nextValue().toLowerCase() == "square")
                                        ? nominalgain::dsp::Waveform::square
@@ -194,6 +249,13 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             return false;
         }
     }
+
+    // Tempo for delay/sidechain: --bpm, else the pattern's own BPM, else the patch default.
+    if (opts.bpm.has_value())
+        opts.params.tempoBpm = static_cast<float> (*opts.bpm);
+    else if (opts.nog.has_value())
+        opts.params.tempoBpm = static_cast<float> (juce::jlimit (40.0, 300.0, opts.nog->bpm));
+
     return true;
 }
 

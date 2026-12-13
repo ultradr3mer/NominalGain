@@ -32,6 +32,7 @@ This file records the concept, the decisions made so far and their reasons, and 
 | D11 | **Third-party plugin hosting is out of scope for v1.** | Keeps v1 finishable. Possible later milestone. |
 | D12 | **Project name: NominalGain**, folder `/home/clara/source/NominalGain` | Chosen by the developer. |
 | D13 | **`.nog` pattern format + Piano Roll** (2026-12-13): plain JSON via `juce::JSON` (beats = quarter notes, loop over `lengthBeats`, optional `synthParameters` keyed by APVTS IDs). Defaults chosen by the agent: *Save* always embeds the current patch; *Open* recalls it only while **Recall patch** is on (default on); *Import .mid* keeps the file's tempo; the pattern also lives in the plugin state. | Editable patterns for testing the sound without a DAW, still with no extra libraries (§6.6). The defaults are easy to change if the developer prefers otherwise. |
+| D15 | **Unison/supersaw, stereo delay, reverb low-cut, sidechain** (2026-12-13), after a listening comparison found the single mono saw too narrow and the FX missing (§3.2). Choices made by the agent: **"Reference Pluck" stays unchanged** (the measured §3.1 target: 1 voice, dry, mono) and the §3.2 sound is a third factory preset **"Trance Supersaw"**; unison 1–7 voices, detune up to ±50 cents, equal-power panning, 1/√N level compensation, deterministic spread start phases; mid layer = square one octave up; ping-pong delay (1/8, 3/16, 1/4, max 2 s) feeding the reverb; reverb low-cut is a 12 dB/oct high-pass on the wet return (default 200 Hz) and damping went 0.40 → 0.30; sidechain = smooth 5 ms dip + half-beat recovery, applied after delay and reverb. **Tempo** is a session setting, not part of a sound: presets and `.nog` `synthParameters` don't carry it. Source *Auto* = host BPM/PPQ, else the Piano Roll pattern's BPM while it is the player's sequence, else the manual `tempo`; *Manual* = `tempo`. | Resolves Open Question 12 for the sound engine: both targets are one click away, and the measured pluck and all its tests stay exactly as before. |
 | D14 | **Chord bar** (2026-12-13): `Note | Major | Minor` mode for keyboard clicks and musical typing (root-position triads); progression pads Gm, F, Dm, E♭ in root position with roots in octave 3 (G3, F3, D3, E♭3), held by mouse or keys `1`–`4`. Voicings chosen by the agent. | Simplest voicing that stays in the keyboard range and in G minor; inversions/voice leading can come later if the developer wants them. |
 
 ## 3. Sound target
@@ -146,6 +147,7 @@ Neither the coding agent nor its reviewers can hear audio. "Sounds good" can't b
   - **saw check:** with the filter fully open, harmonics 2–4 within ±2 dB of 1/k
   - **filter envelope check:** spectral centroid falls clearly within the first ~100 ms of a note
   - reverb on vs off: the tail after note-off is longer with reverb on
+  - unison: spread voices give L ≠ R, 1 vs 7 voices within 3 dB RMS; delay: echoes at the tempo-synced time (L, then R), switching off lets the tail ring out without a click; sidechain: gain dips at each beat onset and recovers by mid-beat, with no per-sample jumps
 - **Comparison with the reference:** render `reference/analysis/lead_melody_mono.mid` with the "Reference Pluck" preset. The Python analysis scripts are in `reference/analysis/scripts/` (librosa-based). Recreate a venv from `requirements.txt` there, outside the repo or git-ignored. Comparing harmonic slopes and per-note decay against the original is a good tuning loop. Optional for v1, but encouraged.
 - The human listens at the end of each milestone and gives feedback. That's the real sound check.
 
@@ -154,7 +156,7 @@ Neither the coding agent nor its reviewers can hear audio. "Sounds good" can't b
 - **Rust rewrite or second UI with GPUI** (Zed's GPU UI framework) and **nih-plug**. Attractive for developer experience, but fewer ready-made DSP parts, and embedding GPUI inside a host-provided plugin window is unproven. Revisit after v1.
 - **CLAP** format via `clap-juce-extensions`.
 - **Hosting third-party plugins** (CLAP first) inside the app, e.g. to compare against free Linux synths **Surge XT** or **Vital**, which can both make this kind of pluck. Their plugin windows would open as separate floating windows.
-- Arpeggiator / step pattern (the reference is an 8th-note arpeggio), unison/supersaw (5–7 voices + stereo spread, §3.2), tempo-synced stereo delay (§3.2), 4/4 sidechain ducking (§3.2), more presets (unless promoted into v1 via Open Question 12).
+- Arpeggiator / step pattern (the reference is an 8th-note arpeggio), `i–♭VI–♭III–♭VII` chord pads (§3.2), more presets. (Unison/supersaw, tempo-synced stereo delay and 4/4 sidechain ducking were added in D15.)
 
 ## 9. Open questions
 
@@ -169,7 +171,7 @@ Neither the coding agent nor its reviewers can hear audio. "Sounds good" can't b
 9. **Velocity → filter:** should harder notes also open the filter more? Default: yes, with a modest amount.
 10. **Hardware MIDI keyboard:** does the developer have one to test with? If not, the computer keyboard + on-screen keys are the primary inputs.
 11. ~~Repository~~: decided. Local git repo, branch `main`, initialized 2026-11-29. No remote yet; **don't push or add a remote without asking.**
-12. **v1 scope vs. §3.2 Trance/Hands-Up architecture:** keep v1 minimal as written in §4 (single anti-aliased saw/square + LPF + Reverb only, Gm–F–Dm–E♭ chord pads, then add Supersaw, Tempo-Stereo-Delay, and Sidechain-Ducking in a post-v1 milestone), OR include Supersaw (5–7 voices + detune/spread), SVF/Biquad LPF, Tempo-Stereo-Delay, Sidechain-Ducking, and `i–bVI–bIII–bVII` pads directly in v1 (e.g. M2/M3)? Default per §1/§6.5: keep M0–M1 minimal vertical slice first, then decide before M2/M3.
+12. **v1 scope vs. §3.2 Trance/Hands-Up architecture:** *(sound engine part decided in D15: supersaw, delay, low-cut reverb and sidechain exist, "Reference Pluck" stays the §3.1 sound, "Trance Supersaw" is the §3.2 sound. Still open: `i–♭VI–♭III–♭VII` pads and the tempo question.)* keep v1 minimal as written in §4 (single anti-aliased saw/square + LPF + Reverb only, Gm–F–Dm–E♭ chord pads, then add Supersaw, Tempo-Stereo-Delay, and Sidechain-Ducking in a post-v1 milestone), OR include Supersaw (5–7 voices + detune/spread), SVF/Biquad LPF, Tempo-Stereo-Delay, Sidechain-Ducking, and `i–bVI–bIII–bVII` pads directly in v1 (e.g. M2/M3)? Default per §1/§6.5: keep M0–M1 minimal vertical slice first, then decide before M2/M3.
 
 ## 10. Milestones
 

@@ -39,6 +39,7 @@ public:
 
         testJsonRoundTrip();
         testJsonWithoutPatchAndSanitising();
+        testFxAndUnisonKeysRoundTrip();
         testBeatToSecondsTiming();
         testRetriggerOrdering();
         testOverlapAndLoopClipping();
@@ -150,6 +151,63 @@ private:
         expect (! NogSequence::fromJsonString ("{ not json", &error).has_value());
         expect (error.isNotEmpty());
         expect (! NogSequence::fromJsonString (R"({ "version": 99 })", &error).has_value());
+    }
+
+    void testFxAndUnisonKeysRoundTrip()
+    {
+        beginTest (".nog synthParameters round-trip unison/delay/sidechain keys; old files keep the defaults");
+
+        auto patch = SynthParameters::tranceSupersaw();
+        patch.unisonVoices = 5;
+        patch.unisonDetune = 0.42f;
+        patch.stereoSpread = 0.66f;
+        patch.midLayerMix = 0.15f;
+        patch.reverbLowCutHz = 310.0f;
+        patch.delayEnabled = true;
+        patch.delayDivision = nominalgain::dsp::DelayDivision::quarter;
+        patch.delayFeedback = 0.55f;
+        patch.delayMix = 0.31f;
+        patch.sidechainEnabled = true;
+        patch.sidechainDepth = 0.7f;
+
+        const auto json = NogSequence::synthParametersToVar (patch);
+        expectEquals (json["delayDivision"].toString(), juce::String ("1/4"));
+        expectEquals (static_cast<int> (json["unisonVoices"]), 5);
+
+        // Through a real JSON string, as in a file.
+        const auto p = NogSequence::synthParametersFromVar (juce::JSON::parse (juce::JSON::toString (json)));
+        expectEquals (p.unisonVoices, 5);
+        expectWithinAbsoluteError (p.unisonDetune, 0.42f, 1.0e-5f);
+        expectWithinAbsoluteError (p.stereoSpread, 0.66f, 1.0e-5f);
+        expectWithinAbsoluteError (p.midLayerMix, 0.15f, 1.0e-5f);
+        expectWithinAbsoluteError (p.reverbLowCutHz, 310.0f, 1.0e-3f);
+        expect (p.delayEnabled);
+        expect (p.delayDivision == nominalgain::dsp::DelayDivision::quarter);
+        expectWithinAbsoluteError (p.delayFeedback, 0.55f, 1.0e-5f);
+        expectWithinAbsoluteError (p.delayMix, 0.31f, 1.0e-5f);
+        expect (p.sidechainEnabled);
+        expectWithinAbsoluteError (p.sidechainDepth, 0.7f, 1.0e-5f);
+
+        // A patch written before these keys existed loads as the plain dry single saw.
+        const auto old = NogSequence::synthParametersFromVar (juce::JSON::parse (
+            R"({ "waveform": "saw", "cutoff": 900.0, "reverbEnabled": true })"));
+        const auto defaults = SynthParameters::referencePluck();
+        expectEquals (old.unisonVoices, 1);
+        expectWithinAbsoluteError (old.stereoSpread, 0.0f, 1.0e-9f);
+        expect (! old.delayEnabled);
+        expect (! old.sidechainEnabled);
+        expect (old.delayDivision == defaults.delayDivision);
+        expectWithinAbsoluteError (old.reverbLowCutHz, defaults.reverbLowCutHz, 1.0e-3f);
+
+        // Out-of-range values are clamped; "3/16" and numeric divisions are accepted.
+        const auto wild = NogSequence::synthParametersFromVar (juce::JSON::parse (
+            R"({ "unisonVoices": 12, "delayFeedback": 2.0, "sidechainDepth": -1, "delayDivision": "3/16" })"));
+        expectEquals (wild.unisonVoices, 7);
+        expectWithinAbsoluteError (wild.delayFeedback, 0.85f, 1.0e-6f);
+        expectWithinAbsoluteError (wild.sidechainDepth, 0.0f, 1.0e-6f);
+        expect (wild.delayDivision == nominalgain::dsp::DelayDivision::dottedEighth);
+        const auto numeric = NogSequence::synthParametersFromVar (juce::JSON::parse (R"({ "delayDivision": 0 })"));
+        expect (numeric.delayDivision == nominalgain::dsp::DelayDivision::eighth);
     }
 
     void testBeatToSecondsTiming()
