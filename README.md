@@ -2,7 +2,7 @@
 
 A synthesizer plugin (VST3/LV2) and standalone desktop app for Linux, built with C++ and JUCE. Its first goal is to recreate one specific lead sound: a bright saw pluck taken from a recording.
 
-**Status (2026-12-13):** `.nog` pattern format + **Piano Roll** editor complete (edit, import `.mid`, live playback, Render WAV, `NominalGainRender --nog`), on top of reverb, MIDI file player and the shared `OfflineWavRenderer`. Next step: sound-tuning iteration.
+**Status (2026-12-13):** **chord bar** (Note / Major / Minor triads + Gm–F–Dm–E♭ progression pads) and `.nog` pattern format + **Piano Roll** editor complete (edit, import `.mid`, live playback, Render WAV, `NominalGainRender --nog`), on top of reverb, MIDI file player and the shared `OfflineWavRenderer`. Next step: sound-tuning iteration.
 
 **For agents:** read [PROJECT.md](PROJECT.md) first. It holds the concept, every decision made so far with its reason, scope, architecture, rules, verification approach and open questions. This README only explains *what is where* and how to build and run it.
 
@@ -69,7 +69,15 @@ Render a `.nog` Piano Roll pattern headless. Its embedded `synthParameters` are 
 
 Or click **Render WAV...** directly in the app's MIDI player bar to export the active sequence (a loaded `.mid` or the Piano Roll pattern) using your current live synth settings.
 
-### 4. Piano Roll & `.nog` patterns
+### 4. Chord bar
+
+The row above the on-screen keyboard (in both views):
+
+- **CHORDS `Note | Major | Minor`:** in *Major*/*Minor*, a click on the keyboard (or a musical-typing key) plays the root-position triad on that note; drag across the keys to change chords. *Note* plays single notes as before.
+- **PROGRESSION `Gm  F  Dm  E♭`:** the reference progression (PROJECT.md §3.1), root position with roots in octave 3 (G3, F3, D3, E♭3). Hold a pad with the mouse, or hold keys `1`–`4`.
+- Notes shared by two held chords keep sounding until the last chord releases them.
+
+### 5. Piano Roll & `.nog` patterns
 
 Switch the header toggle from **Synth** to **Piano Roll**. The pattern becomes the player's sequence, so **Play**/**Loop**/**Render WAV...** in the player bar act on it.
 
@@ -109,10 +117,10 @@ cp -r build/NominalGain_artefacts/Release/LV2/NominalGain.lv2 ~/.lv2/
 | `CMakeLists.txt` | C++20 + JUCE 8 (`8.0.17-security`) CMake build for `NominalGainDSP`, Standalone, VST3, LV2, `NominalGainRender`, and `NominalGainTests` | Single build definition |
 | `PROJECT.md` | Project spec: concept, decisions D1–D12, measured & listening sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
 | `src/dsp/` | Pure DSP (`SynthParameters`, `PolyBlepOscillator`, `Ladder24Filter`, `Voice`, `SynthEngine`, `SequenceRenderer`), free of GUI/plugin-host includes | Testable headless core |
-| `src/plugin/` | `NominalGainAudioProcessor` (APVTS, owns the Piano Roll pattern), `MidiFilePlayer` (lock-free playback of `.mid` or `.nog` sequences, live-edit pointer swap), `NogSequence` (`.nog` JSON format, beat→event conversion, `.mid` import), `OfflineWavRenderer` (24-bit WAV export) | Plugin + standalone audio/MIDI host entry point |
-| `src/ui/` | `NominalGainAudioProcessorEditor` (Synth / Piano Roll view toggle, controls, reverb, MIDI player + Render WAV bar, `MidiKeyboardComponent`, computer-keyboard typing), `PianoRollComponent` (pattern editor) | Plugin + testbench UI |
+| `src/plugin/` | `NominalGainAudioProcessor` (APVTS, owns the Piano Roll pattern), `Chords.h` (triads, progression pads, note ref-counting), `MidiFilePlayer` (lock-free playback of `.mid` or `.nog` sequences, live-edit pointer swap), `NogSequence` (`.nog` JSON format, beat→event conversion, `.mid` import), `OfflineWavRenderer` (24-bit WAV export) | Plugin + standalone audio/MIDI host entry point |
+| `src/ui/` | `NominalGainAudioProcessorEditor` (Synth / Piano Roll view toggle, controls, reverb, MIDI player + Render WAV bar, chord bar, computer-keyboard typing), `ChordKeyboardComponent` (on-screen keyboard that plays triads in chord mode), `PianoRollComponent` (pattern editor) | Plugin + testbench UI |
 | `tools/render/` | Offline WAV renderer CLI (`NominalGainRender`) sharing `OfflineWavRenderer`; renders `--note`, `--midi` or `--nog` | Headless rendering for verification |
-| `tests/` | Automated JUCE `UnitTest` suite (`SynthEngineTests`, `MidiFilePlayerTests`, `OfflineRenderTests`, `NogSequenceTests`) | Headless DSP, playback, `.nog` format & render verification |
+| `tests/` | Automated JUCE `UnitTest` suite (`SynthEngineTests`, `MidiFilePlayerTests`, `OfflineRenderTests`, `NogSequenceTests`, `ChordTests`) | Headless DSP, playback, `.nog` format, chords & render verification |
 | `reference/` | Everything about the target sound. **Read-only input**: don't modify, and don't put build output here. | The sound the synth is meant to recreate, plus how it was measured |
 
 ### `reference/recording/`

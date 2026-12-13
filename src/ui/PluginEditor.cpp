@@ -18,8 +18,6 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
       audioProcessor (proc),
       keyboardComponent (proc.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard)
 {
-    activeTypedNotes.fill (-1);
-
     auto& apvts = audioProcessor.getApvts();
 
     configureComboBox (waveformBox, { "Saw", "Square" });
@@ -193,6 +191,60 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     keyboardComponent.setWantsKeyboardFocus (false);
     addAndMakeVisible (keyboardComponent);
 
+    keyboardComponent.isChordMode = [this] { return chordMode != nominalgain::plugin::ChordType::single; };
+    keyboardComponent.onChordDown = [this] (int root) { startHeldChord (mouseChord, nominalgain::plugin::makeChord (root, chordMode)); };
+    keyboardComponent.onChordUp = [this] { stopHeldChord (mouseChord); };
+
+    // Chord bar: Note | Major | Minor for clicks and musical typing, plus the progression pads.
+    for (auto* lbl : { &chordModeLabel, &progressionLabel })
+    {
+        lbl->setColour (juce::Label::textColourId, kTextSecondary);
+        lbl->setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        addAndMakeVisible (*lbl);
+    }
+    chordModeLabel.setText ("CHORDS", juce::dontSendNotification);
+    progressionLabel.setText ("PROGRESSION (keys 1-4)", juce::dontSendNotification);
+    progressionLabel.setJustificationType (juce::Justification::centredRight);
+
+    for (auto* btn : { &chordNoteButton, &chordMajorButton, &chordMinorButton })
+    {
+        btn->setClickingTogglesState (true);
+        btn->setRadioGroupId (0x4348);
+        btn->setColour (juce::TextButton::buttonColourId, kBgColour);
+        btn->setColour (juce::TextButton::buttonOnColourId, kAccentColour);
+        btn->setColour (juce::TextButton::textColourOffId, kTextSecondary);
+        btn->setColour (juce::TextButton::textColourOnId, kTextPrimary);
+        btn->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*btn);
+    }
+    chordNoteButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    chordMajorButton.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
+    chordMinorButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    chordNoteButton.setToggleState (true, juce::dontSendNotification);
+    chordNoteButton.onClick = [this] { if (chordNoteButton.getToggleState()) setChordMode (nominalgain::plugin::ChordType::single); };
+    chordMajorButton.onClick = [this] { if (chordMajorButton.getToggleState()) setChordMode (nominalgain::plugin::ChordType::major); };
+    chordMinorButton.onClick = [this] { if (chordMinorButton.getToggleState()) setChordMode (nominalgain::plugin::ChordType::minor); };
+
+    for (size_t i = 0; i < padButtons.size(); ++i)
+    {
+        auto& pad = padButtons[i];
+        pad.setButtonText (juce::String (nominalgain::plugin::kProgressionPads[i].name).replace ("b", juce::String::fromUTF8 ("\xe2\x99\xad")));
+        pad.setColour (juce::TextButton::buttonColourId, kPanelColour);
+        pad.setColour (juce::TextButton::buttonOnColourId, kAccentColour);
+        pad.setColour (juce::TextButton::textColourOffId, kTextPrimary);
+        pad.setColour (juce::TextButton::textColourOnId, kTextPrimary);
+        pad.setWantsKeyboardFocus (false);
+        pad.setTooltip ("Hold to play (key " + juce::String ((int) i + 1) + ")");
+        // Press-and-hold: sound while the mouse button is down.
+        pad.onStateChange = [this, i]
+        {
+            const bool down = padButtons[i].isDown();
+            if (down != padHeldByMouse[i])
+                setPadHeld (i, down, false);
+        };
+        addAndMakeVisible (pad);
+    }
+
     setWantsKeyboardFocus (true);
     lastShownSequenceVersion = player.getActiveSequenceVersion();
     setSize (1120, kSynthViewHeight);
@@ -206,6 +258,9 @@ NominalGainAudioProcessorEditor::~NominalGainAudioProcessorEditor()
     if (renderThread.joinable())
         renderThread.join();
     releaseAllTypedNotes();
+    keyboardComponent.releaseChord();
+    for (size_t i = 0; i < padChords.size(); ++i)
+        stopHeldChord (padChords[i]);
 }
 
 void NominalGainAudioProcessorEditor::configureComboBox (juce::ComboBox& box, const juce::StringArray& items)
@@ -273,6 +328,7 @@ void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
     }
 
     drawPanel (getPlayerBarArea().toFloat());
+    drawPanel (getChordBarArea().toFloat());
 
     // Playback progress
     if (! progressBounds.isEmpty())
@@ -295,7 +351,7 @@ void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
 juce::Rectangle<int> NominalGainAudioProcessorEditor::getContentArea() const
 {
     auto area = getLocalBounds();
-    area.removeFromBottom (kKeyboardHeight + kPlayerBarHeight);
+    area.removeFromBottom (kKeyboardHeight + kChordBarHeight + kPlayerBarHeight);
     return area.withTrimmedTop (60).reduced (16, 4);
 }
 
@@ -310,8 +366,15 @@ juce::Rectangle<int> NominalGainAudioProcessorEditor::getColumnArea (int index) 
 juce::Rectangle<int> NominalGainAudioProcessorEditor::getPlayerBarArea() const
 {
     auto area = getLocalBounds();
-    area.removeFromBottom (kKeyboardHeight);
+    area.removeFromBottom (kKeyboardHeight + kChordBarHeight);
     return area.removeFromBottom (kPlayerBarHeight).reduced (16, 4);
+}
+
+juce::Rectangle<int> NominalGainAudioProcessorEditor::getChordBarArea() const
+{
+    auto area = getLocalBounds();
+    area.removeFromBottom (kKeyboardHeight);
+    return area.removeFromBottom (kChordBarHeight).reduced (16, 4);
 }
 
 void NominalGainAudioProcessorEditor::resized()
@@ -342,6 +405,20 @@ void NominalGainAudioProcessorEditor::resized()
     progressBounds = bar.removeFromRight (210);
     bar.removeFromRight (12);
     midiFileLabel.setBounds (bar);
+
+    auto chordBar = getChordBarArea().reduced (10, 6);
+    chordModeLabel.setBounds (chordBar.removeFromLeft (62));
+    chordNoteButton.setBounds (chordBar.removeFromLeft (64));
+    chordMajorButton.setBounds (chordBar.removeFromLeft (64));
+    chordMinorButton.setBounds (chordBar.removeFromLeft (64));
+    for (size_t i = padButtons.size(); i-- > 0;)
+    {
+        padButtons[i].setBounds (chordBar.removeFromRight (64));
+        if (i > 0)
+            chordBar.removeFromRight (6);
+    }
+    chordBar.removeFromRight (10);
+    progressionLabel.setBounds (chordBar.removeFromRight (180));
 
     auto col1 = getColumnArea (0).reduced (12, 10);
     auto col2 = getColumnArea (1).reduced (12, 10);
@@ -533,6 +610,14 @@ bool NominalGainAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 
     const int code = std::toupper (key.getKeyCode());
 
+    if (code >= '1' && code < '1' + (int) padButtons.size())
+    {
+        const auto padIndex = (size_t) (code - '1');
+        if (! padHeldByKey[padIndex])
+            setPadHeld (padIndex, true, true);
+        return true;
+    }
+
     if (code == 'Z')
     {
         releaseAllTypedNotes();
@@ -556,11 +641,10 @@ bool NominalGainAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
         const int mappedCode = std::toupper (kKeyMappings[i].keyCode);
         if (code == mappedCode)
         {
-            if (activeTypedNotes[i] < 0)
+            if (activeTypedChords[i].count == 0)
             {
                 const int note = juce::jlimit (0, 127, baseOctaveMidi + kKeyMappings[i].semitoneOffset);
-                activeTypedNotes[i] = note;
-                audioProcessor.getKeyboardState().noteOn (1, note, 0.85f);
+                startHeldChord (activeTypedChords[i], nominalgain::plugin::makeChord (note, chordMode));
             }
             return true;
         }
@@ -574,16 +658,24 @@ bool NominalGainAudioProcessorEditor::keyStateChanged (bool /*isKeyDown*/)
     bool handled = false;
     for (size_t i = 0; i < kKeyMappings.size(); ++i)
     {
-        if (activeTypedNotes[i] >= 0)
+        if (activeTypedChords[i].count > 0)
         {
             const int mapped = kKeyMappings[i].keyCode;
             if (! juce::KeyPress::isKeyCurrentlyDown (mapped)
                 && ! juce::KeyPress::isKeyCurrentlyDown (std::tolower (mapped)))
             {
-                audioProcessor.getKeyboardState().noteOff (1, activeTypedNotes[i], 0.0f);
-                activeTypedNotes[i] = -1;
+                stopHeldChord (activeTypedChords[i]);
                 handled = true;
             }
+        }
+    }
+
+    for (size_t i = 0; i < padHeldByKey.size(); ++i)
+    {
+        if (padHeldByKey[i] && ! juce::KeyPress::isKeyCurrentlyDown ('1' + (int) i))
+        {
+            setPadHeld (i, false, true);
+            handled = true;
         }
     }
     return handled;
@@ -611,14 +703,57 @@ void NominalGainAudioProcessorEditor::timerCallback()
 
 void NominalGainAudioProcessorEditor::releaseAllTypedNotes()
 {
-    for (size_t i = 0; i < activeTypedNotes.size(); ++i)
+    for (auto& held : activeTypedChords)
+        stopHeldChord (held);
+}
+
+void NominalGainAudioProcessorEditor::startHeldChord (nominalgain::plugin::ChordNotes& held,
+                                                      const nominalgain::plugin::ChordNotes& chord)
+{
+    // Press the new notes before releasing the old ones, so notes the two chords share keep sounding.
+    auto& state = audioProcessor.getKeyboardState();
+    for (int i = 0; i < chord.count; ++i)
+        if (chordNoteCounter.press (chord.notes[(size_t) i]))
+            state.noteOn (1, chord.notes[(size_t) i], kChordVelocity);
+
+    const auto previous = held;
+    held = chord;
+    for (int i = 0; i < previous.count; ++i)
+        if (chordNoteCounter.release (previous.notes[(size_t) i]))
+            state.noteOff (1, previous.notes[(size_t) i], 0.0f);
+}
+
+void NominalGainAudioProcessorEditor::stopHeldChord (nominalgain::plugin::ChordNotes& held)
+{
+    startHeldChord (held, {});
+}
+
+void NominalGainAudioProcessorEditor::setChordMode (nominalgain::plugin::ChordType mode)
+{
+    chordMode = mode;
+    chordNoteButton.setToggleState (mode == nominalgain::plugin::ChordType::single, juce::dontSendNotification);
+    chordMajorButton.setToggleState (mode == nominalgain::plugin::ChordType::major, juce::dontSendNotification);
+    chordMinorButton.setToggleState (mode == nominalgain::plugin::ChordType::minor, juce::dontSendNotification);
+}
+
+void NominalGainAudioProcessorEditor::setPadHeld (size_t padIndex, bool isDown, bool fromKey)
+{
+    (fromKey ? padHeldByKey : padHeldByMouse)[padIndex] = isDown;
+    const bool shouldSound = padHeldByKey[padIndex] || padHeldByMouse[padIndex];
+    const bool sounding = padChords[padIndex].count > 0;
+
+    if (shouldSound && ! sounding)
     {
-        if (activeTypedNotes[i] >= 0)
-        {
-            audioProcessor.getKeyboardState().noteOff (1, activeTypedNotes[i], 0.0f);
-            activeTypedNotes[i] = -1;
-        }
+        const auto& pad = nominalgain::plugin::kProgressionPads[padIndex];
+        startHeldChord (padChords[padIndex], nominalgain::plugin::makeChord (pad.root, pad.type));
     }
+    else if (! shouldSound && sounding)
+    {
+        stopHeldChord (padChords[padIndex]);
+    }
+
+    // Light the pad while it sounds (also when played from keys 1-4).
+    padButtons[padIndex].setToggleState (shouldSound, juce::dontSendNotification);
 }
 
 std::vector<juce::Component*> NominalGainAudioProcessorEditor::getSynthViewComponents()

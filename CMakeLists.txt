@@ -81,6 +81,8 @@ target_sources(NominalGain
         src/plugin/MidiFilePlayer.h
         src/plugin/NogSequence.cpp
         src/plugin/NogSequence.h
+        src/plugin/Chords.h
+        src/ui/ChordKeyboardComponent.h
         src/plugin/OfflineWavRenderer.cpp
         src/plugin/OfflineWavRenderer.h
         src/plugin/PluginProcessor.cpp
@@ -145,6 +147,7 @@ add_executable(NominalGainTests
     tests/MidiFilePlayerTests.cpp
     tests/OfflineRenderTests.cpp
     tests/NogSequenceTests.cpp
+    tests/ChordTests.cpp
     src/plugin/MidiFilePlayer.cpp
     src/plugin/NogSequence.cpp
     src/plugin/OfflineWavRenderer.cpp

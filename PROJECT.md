@@ -32,6 +32,7 @@ This file records the concept, the decisions made so far and their reasons, and 
 | D11 | **Third-party plugin hosting is out of scope for v1.** | Keeps v1 finishable. Possible later milestone. |
 | D12 | **Project name: NominalGain**, folder `/home/clara/source/NominalGain` | Chosen by the developer. |
 | D13 | **`.nog` pattern format + Piano Roll** (2026-12-13): plain JSON via `juce::JSON` (beats = quarter notes, loop over `lengthBeats`, optional `synthParameters` keyed by APVTS IDs). Defaults chosen by the agent: *Save* always embeds the current patch; *Open* recalls it only while **Recall patch** is on (default on); *Import .mid* keeps the file's tempo; the pattern also lives in the plugin state. | Editable patterns for testing the sound without a DAW, still with no extra libraries (§6.6). The defaults are easy to change if the developer prefers otherwise. |
+| D14 | **Chord bar** (2026-12-13): `Note | Major | Minor` mode for keyboard clicks and musical typing (root-position triads); progression pads Gm, F, Dm, E♭ in root position with roots in octave 3 (G3, F3, D3, E♭3), held by mouse or keys `1`–`4`. Voicings chosen by the agent. | Simplest voicing that stays in the keyboard range and in G minor; inversions/voice leading can come later if the developer wants them. |
 
 ## 3. Sound target
 
