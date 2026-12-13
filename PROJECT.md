@@ -31,6 +31,7 @@ This file records the concept, the decisions made so far and their reasons, and 
 | D10 | **Tuning: standard A = 440 Hz.** | The reference measures roughly 15–35 cents flat, probably a recording or pitch artifact. Don't copy it. |
 | D11 | **Third-party plugin hosting is out of scope for v1.** | Keeps v1 finishable. Possible later milestone. |
 | D12 | **Project name: NominalGain**, folder `/home/clara/source/NominalGain` | Chosen by the developer. |
+| D13 | **`.nog` pattern format + Piano Roll** (2026-12-13): plain JSON via `juce::JSON` (beats = quarter notes, loop over `lengthBeats`, optional `synthParameters` keyed by APVTS IDs). Defaults chosen by the agent: *Save* always embeds the current patch; *Open* recalls it only while **Recall patch** is on (default on); *Import .mid* keeps the file's tempo; the pattern also lives in the plugin state. | Editable patterns for testing the sound without a DAW, still with no extra libraries (§6.6). The defaults are easy to change if the developer prefers otherwise. |
 
 ## 3. Sound target
 

@@ -43,6 +43,31 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
         addAndMakeVisible (*btn);
     }
 
+    // View toggle: Synth | Piano Roll
+    for (auto* btn : { &synthViewButton, &pianoRollViewButton })
+    {
+        btn->setClickingTogglesState (true);
+        btn->setRadioGroupId (0x4e47);
+        btn->setColour (juce::TextButton::buttonColourId, kPanelColour);
+        btn->setColour (juce::TextButton::buttonOnColourId, kAccentColour);
+        btn->setColour (juce::TextButton::textColourOffId, kTextSecondary);
+        btn->setColour (juce::TextButton::textColourOnId, kTextPrimary);
+        btn->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*btn);
+    }
+    synthViewButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    pianoRollViewButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    synthViewButton.setToggleState (true, juce::dontSendNotification);
+    synthViewButton.onClick = [this] { if (synthViewButton.getToggleState()) setPianoRollVisible (false); };
+    pianoRollViewButton.onClick = [this] { if (pianoRollViewButton.getToggleState()) setPianoRollVisible (true); };
+
+    pianoRoll = std::make_unique<PianoRollComponent> (proc);
+    pianoRoll->onStatusMessage = [this] (const juce::String& msg)
+    {
+        midiFileLabel.setText (msg, juce::dontSendNotification);
+    };
+    addChildComponent (*pianoRoll);
+
     referencePluckButton.onClick = [this] { audioProcessor.applyPreset (0); };
     openSawButton.onClick = [this] { audioProcessor.applyPreset (1); };
 
@@ -169,7 +194,8 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     addAndMakeVisible (keyboardComponent);
 
     setWantsKeyboardFocus (true);
-    setSize (1120, 520);
+    lastShownSequenceVersion = player.getActiveSequenceVersion();
+    setSize (1120, kSynthViewHeight);
     updatePlayerControls();
     startTimerHz (15);
 }
@@ -237,7 +263,7 @@ void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
 
     static const char* const titles[kNumColumns] = { "OSCILLATOR & FILTER", "FILTER ENVELOPE",
                                                      "AMP ENVELOPE & OUTPUT", "REVERB" };
-    for (int i = 0; i < kNumColumns; ++i)
+    for (int i = 0; i < kNumColumns && ! showingPianoRoll; ++i)
     {
         const auto col = getColumnArea (i).toFloat();
         drawPanel (col);
@@ -292,6 +318,11 @@ void NominalGainAudioProcessorEditor::resized()
 {
     referencePluckButton.setBounds (190, 10, 130, 26);
     openSawButton.setBounds (328, 10, 96, 26);
+
+    const int toggleX = getWidth() / 2 - 60;
+    synthViewButton.setBounds (toggleX, 10, 80, 26);
+    pianoRollViewButton.setBounds (toggleX + 80, 10, 96, 26);
+    pianoRoll->setBounds (getContentArea());
     octaveBadge.setBounds (getWidth() - 240, 10, 222, 26);
 
     keyboardComponent.setBounds (getLocalBounds().removeFromBottom (kKeyboardHeight).reduced (16, 8));
@@ -394,7 +425,7 @@ void NominalGainAudioProcessorEditor::launchWavRenderChooser()
         return;
 
     juce::File initialTarget = juce::File::getCurrentWorkingDirectory();
-    if (lastLoadedMidiFile != juce::File())
+    if (lastLoadedMidiFile != juce::File() && lastLoadedMidiFile.getFileName() == sequence->fileName)
     {
         initialTarget = lastLoadedMidiFile.getParentDirectory().getChildFile (
             lastLoadedMidiFile.getFileNameWithoutExtension() + "_render.wav");
@@ -405,7 +436,7 @@ void NominalGainAudioProcessorEditor::launchWavRenderChooser()
         initialTarget = initialTarget.getChildFile ((baseName.isNotEmpty() ? baseName : "nominalgain") + "_render.wav");
     }
 
-    wavExportChooser = std::make_unique<juce::FileChooser> ("Render MIDI to WAV", initialTarget, "*.wav");
+    wavExportChooser = std::make_unique<juce::FileChooser> ("Render sequence to WAV", initialTarget, "*.wav");
     wavExportChooser->launchAsync (
         juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
             | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -471,7 +502,7 @@ void NominalGainAudioProcessorEditor::launchWavRenderChooser()
 void NominalGainAudioProcessorEditor::updatePlayerControls()
 {
     const auto& player = audioProcessor.getMidiFilePlayer();
-    const bool loaded = player.hasLoadedSequence();
+    const bool loaded = player.hasPlayableSequence();
     const bool rendering = renderInProgress.load (std::memory_order_acquire);
 
     playStopButton.setEnabled (loaded);
@@ -496,6 +527,10 @@ juce::String NominalGainAudioProcessorEditor::formatTime (double seconds)
 
 bool NominalGainAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
+    // Delete/Backspace edit the Piano Roll; they never reach musical typing.
+    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
+        return showingPianoRoll && pianoRoll->deleteSelectedNote();
+
     const int code = std::toupper (key.getKeyCode());
 
     if (code == 'Z')
@@ -556,6 +591,15 @@ bool NominalGainAudioProcessorEditor::keyStateChanged (bool /*isKeyDown*/)
 
 void NominalGainAudioProcessorEditor::timerCallback()
 {
+    // Show the name of whatever the player has (a .mid, or the Piano Roll pattern) when it changes.
+    const auto& player = audioProcessor.getMidiFilePlayer();
+    if (const auto version = player.getActiveSequenceVersion(); version != lastShownSequenceVersion)
+    {
+        lastShownSequenceVersion = version;
+        if (version != 0 && ! renderInProgress.load (std::memory_order_acquire))
+            midiFileLabel.setText (player.getLoadedFileName(), juce::dontSendNotification);
+    }
+
     updatePlayerControls();
 
     if (! hasKeyboardFocus (true))
@@ -575,4 +619,44 @@ void NominalGainAudioProcessorEditor::releaseAllTypedNotes()
             activeTypedNotes[i] = -1;
         }
     }
+}
+
+std::vector<juce::Component*> NominalGainAudioProcessorEditor::getSynthViewComponents()
+{
+    return { &waveformBox, &filterTypeBox, &waveformLabel, &filterTypeLabel,
+             &cutoffSlider, &resonanceSlider, &filterEnvAmountSlider, &velocityToFilterSlider,
+             &filterAttackSlider, &filterDecaySlider, &filterSustainSlider, &filterReleaseSlider,
+             &ampAttackSlider, &ampDecaySlider, &ampSustainSlider, &ampReleaseSlider, &outputGainSlider,
+             &reverbEnabledButton, &reverbMixSlider, &reverbSizeSlider,
+             &reverbEnabledLabel, &reverbMixLabel, &reverbSizeLabel,
+             &cutoffLabel, &resonanceLabel, &filterEnvAmountLabel, &velocityToFilterLabel,
+             &filterAttackLabel, &filterDecayLabel, &filterSustainLabel, &filterReleaseLabel,
+             &ampAttackLabel, &ampDecayLabel, &ampSustainLabel, &ampReleaseLabel, &outputGainLabel };
+}
+
+void NominalGainAudioProcessorEditor::setPianoRollVisible (bool shouldShow)
+{
+    if (shouldShow == showingPianoRoll)
+        return;
+
+    showingPianoRoll = shouldShow;
+    for (auto* c : getSynthViewComponents())
+        c->setVisible (! shouldShow);
+
+    synthViewButton.setToggleState (! shouldShow, juce::dontSendNotification);
+    pianoRollViewButton.setToggleState (shouldShow, juce::dontSendNotification);
+
+    if (shouldShow)
+    {
+        // Make the pattern the player's sequence, unless something else is playing right now.
+        auto& player = audioProcessor.getMidiFilePlayer();
+        if (! audioProcessor.isNogActiveInPlayer() && ! player.isPlaying())
+            audioProcessor.pushNogToPlayer (false);
+    }
+
+    setSize (getWidth(), shouldShow ? kPianoRollViewHeight : kSynthViewHeight);
+    resized();
+    pianoRoll->setVisible (shouldShow);
+    grabKeyboardFocus();
+    repaint();
 }

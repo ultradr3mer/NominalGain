@@ -85,6 +85,8 @@ target_sources(NominalGain
         src/plugin/OfflineWavRenderer.h
         src/plugin/PluginProcessor.cpp
         src/plugin/PluginProcessor.h
+        src/ui/PianoRollComponent.cpp
+        src/ui/PianoRollComponent.h
         src/ui/PluginEditor.cpp
         src/ui/PluginEditor.h
 )

@@ -4,9 +4,11 @@
 #include <atomic>
 #include <memory>
 #include <thread>
+#include <vector>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "plugin/PluginProcessor.h"
+#include "ui/PianoRollComponent.h"
 
 class NominalGainAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                             private juce::Timer
@@ -36,6 +38,8 @@ private:
     void launchMidiFileChooser();
     void launchWavRenderChooser();
     void updatePlayerControls();
+    void setPianoRollVisible (bool shouldShow);
+    std::vector<juce::Component*> getSynthViewComponents();
     juce::Rectangle<int> getContentArea() const;
     juce::Rectangle<int> getColumnArea (int index) const;
     juce::Rectangle<int> getPlayerBarArea() const;
@@ -44,6 +48,8 @@ private:
     static constexpr int kNumColumns = 4;
     static constexpr int kKeyboardHeight = 104;
     static constexpr int kPlayerBarHeight = 48;
+    static constexpr int kSynthViewHeight = 520;
+    static constexpr int kPianoRollViewHeight = 700;
 
     NominalGainAudioProcessor& audioProcessor;
 
@@ -51,6 +57,12 @@ private:
     juce::ComboBox filterTypeBox;
     juce::Label waveformLabel;
     juce::Label filterTypeLabel;
+
+    juce::TextButton synthViewButton { "Synth" };
+    juce::TextButton pianoRollViewButton { "Piano Roll" };
+    std::unique_ptr<PianoRollComponent> pianoRoll;
+    bool showingPianoRoll { false };
+    std::uint64_t lastShownSequenceVersion { 0 };
 
     juce::TextButton referencePluckButton { "Reference Pluck" };
     juce::TextButton openSawButton { "Open Saw" };
