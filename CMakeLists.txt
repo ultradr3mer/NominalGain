@@ -79,6 +79,8 @@ target_sources(NominalGain
     PRIVATE
         src/plugin/MidiFilePlayer.cpp
         src/plugin/MidiFilePlayer.h
+        src/plugin/NogSequence.cpp
+        src/plugin/NogSequence.h
         src/plugin/OfflineWavRenderer.cpp
         src/plugin/OfflineWavRenderer.h
         src/plugin/PluginProcessor.cpp
@@ -111,6 +113,8 @@ target_link_libraries(NominalGain
 
 add_executable(NominalGainRender
     tools/render/main.cpp
+    src/plugin/NogSequence.cpp
+    src/plugin/NogSequence.h
     src/plugin/OfflineWavRenderer.cpp
     src/plugin/OfflineWavRenderer.h
 )
@@ -138,7 +142,9 @@ add_executable(NominalGainTests
     tests/SynthEngineTests.cpp
     tests/MidiFilePlayerTests.cpp
     tests/OfflineRenderTests.cpp
+    tests/NogSequenceTests.cpp
     src/plugin/MidiFilePlayer.cpp
+    src/plugin/NogSequence.cpp
     src/plugin/OfflineWavRenderer.cpp
 )
 

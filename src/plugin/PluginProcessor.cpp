@@ -163,7 +163,11 @@ void NominalGainAudioProcessor::applyPreset (int index)
                             : nominalgain::dsp::SynthParameters::referencePluck();
 
     currentProgramIndex = (index == 1) ? 1 : 0;
+    applySynthParameters (preset);
+}
 
+void NominalGainAudioProcessor::applySynthParameters (const nominalgain::dsp::SynthParameters& preset)
+{
     setParamValue ("waveform", static_cast<float> (static_cast<int> (preset.waveform)));
     setParamValue ("filterType", static_cast<float> (static_cast<int> (preset.filterType)));
     setParamValue ("cutoff", preset.cutoffHz);
@@ -182,6 +186,22 @@ void NominalGainAudioProcessor::applyPreset (int index)
     setParamValue ("reverbMix", preset.reverbMix);
     setParamValue ("reverbSize", preset.reverbSize);
     setParamValue ("outputGain", preset.outputGainDb);
+}
+
+void NominalGainAudioProcessor::pushNogToPlayer (bool keepPlayhead)
+{
+    // Keep the playhead only if the pattern is what is already playing.
+    const bool keep = keepPlayhead && isNogActiveInPlayer();
+    nogPlayerVersion = midiFilePlayer.loadFromNog (nogSequence, nogName, keep);
+
+    // An emptied pattern must not leave the player "playing" silently and restart on the next note.
+    if (! midiFilePlayer.hasPlayableSequence())
+        midiFilePlayer.stop();
+}
+
+bool NominalGainAudioProcessor::isNogActiveInPlayer() const noexcept
+{
+    return nogPlayerVersion != 0 && midiFilePlayer.getActiveSequenceVersion() == nogPlayerVersion;
 }
 
 nominalgain::dsp::SynthParameters NominalGainAudioProcessor::readParametersFromAtomics() const noexcept
@@ -322,7 +342,9 @@ juce::AudioProcessorEditor* NominalGainAudioProcessor::createEditor()
 
 void NominalGainAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    const auto state = apvts.copyState();
+    auto state = apvts.copyState();
+    state.setProperty ("nogSequence", nogSequence.toJsonString(), nullptr);
+    state.setProperty ("nogName", nogName, nullptr);
     if (const auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -332,7 +354,20 @@ void NominalGainAudioProcessor::setStateInformation (const void* data, int sizeI
     if (const auto xmlState = getXmlFromBinary (data, sizeInBytes))
     {
         if (xmlState->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xmlState));
+        {
+            auto state = juce::ValueTree::fromXml (*xmlState);
+
+            if (state.hasProperty ("nogSequence"))
+            {
+                if (auto restored = nominalgain::plugin::NogSequence::fromJsonString (state["nogSequence"].toString()))
+                    nogSequence = std::move (*restored);
+                nogName = state.getProperty ("nogName", "Untitled.nog").toString();
+                state.removeProperty ("nogSequence", nullptr);
+                state.removeProperty ("nogName", nullptr);
+            }
+
+            apvts.replaceState (state);
+        }
     }
 }
 

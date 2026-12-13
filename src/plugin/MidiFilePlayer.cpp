@@ -1,4 +1,5 @@
 #include "plugin/MidiFilePlayer.h"
+#include "plugin/NogSequence.h"
 #include "plugin/OfflineWavRenderer.h"
 
 #include <algorithm>
@@ -14,10 +15,23 @@ bool MidiFilePlayer::loadFromFile (const juce::File& file)
     if (! OfflineWavRenderer::loadMidiEventsFromFile (file, events, endSeconds, true))
         return false;
 
+    setSequenceEvents (std::move (events), endSeconds + 0.25, file.getFileName(), false);
+    return true;
+}
+
+std::uint64_t MidiFilePlayer::setSequenceEvents (std::vector<MidiEvent> events,
+                                                 double durationSeconds,
+                                                 const juce::String& name,
+                                                 bool keepPlayhead)
+{
+    std::stable_sort (events.begin(), events.end(),
+                      [] (const MidiEvent& a, const MidiEvent& b) { return a.timeSeconds < b.timeSeconds; });
+
     auto data = std::make_shared<SequenceData>();
     data->version = nextVersion++;
-    data->fileName = file.getFileName();
-    data->durationSeconds = std::max (0.1, endSeconds + 0.25);
+    data->fileName = name;
+    data->keepPlayhead = keepPlayhead;
+    data->durationSeconds = std::max (0.1, durationSeconds);
     data->events = std::move (events);
 
     uiDurationSeconds = data->durationSeconds;
@@ -25,11 +39,27 @@ bool MidiFilePlayer::loadFromFile (const juce::File& file)
 
     uiOwnedSequences.push_back (data);
     activeSequence.store (data.get(), std::memory_order_release);
-    rewindRequested.store (true, std::memory_order_release);
-    displayPositionSeconds.store (0.0, std::memory_order_relaxed);
+    if (! keepPlayhead)
+    {
+        rewindRequested.store (true, std::memory_order_release);
+        displayPositionSeconds.store (0.0, std::memory_order_relaxed);
+    }
 
     pruneRetiredSequences();
-    return true;
+    return data->version;
+}
+
+std::uint64_t MidiFilePlayer::loadFromNog (const NogSequence& sequence, const juce::String& name, bool keepPlayhead)
+{
+    double durationSeconds = 0.0;
+    auto events = sequence.toTimedMidiEvents (&durationSeconds);
+    return setSequenceEvents (std::move (events), durationSeconds, name, keepPlayhead);
+}
+
+std::uint64_t MidiFilePlayer::getActiveSequenceVersion() const noexcept
+{
+    const auto* current = activeSequence.load (std::memory_order_acquire);
+    return current != nullptr ? current->version : 0;
 }
 
 void MidiFilePlayer::pruneRetiredSequences() noexcept
@@ -48,7 +78,7 @@ void MidiFilePlayer::pruneRetiredSequences() noexcept
 
 void MidiFilePlayer::play() noexcept
 {
-    if (activeSequence.load (std::memory_order_acquire) != nullptr)
+    if (hasPlayableSequence())
         playing.store (true, std::memory_order_release);
 }
 
@@ -116,6 +146,16 @@ void MidiFilePlayer::releaseSoundingNotes (juce::MidiBuffer& midiMessages, int s
     soundingNotes.reset();
 }
 
+void MidiFilePlayer::seekTo (const SequenceData& seq, double seconds) noexcept
+{
+    playheadSeconds = (seconds >= 0.0 && seconds < seq.durationSeconds) ? seconds : 0.0;
+
+    // Events exactly at the playhead have not been emitted yet (the window is [playhead, end)).
+    const auto it = std::lower_bound (seq.events.begin(), seq.events.end(), playheadSeconds,
+                                      [] (const MidiEvent& e, double t) { return e.timeSeconds < t; });
+    nextEventIndex = static_cast<size_t> (std::distance (seq.events.begin(), it));
+}
+
 void MidiFilePlayer::fillMidiBuffer (juce::MidiBuffer& midiMessages, int numSamples) noexcept
 {
     if (numSamples <= 0 || sampleRate <= 0.0)
@@ -127,14 +167,23 @@ void MidiFilePlayer::fillMidiBuffer (juce::MidiBuffer& midiMessages, int numSamp
 
     const bool isNowPlaying = playing.load (std::memory_order_acquire) && seq != nullptr && ! seq->events.empty();
 
-    if (rewindRequested.exchange (false, std::memory_order_acq_rel)
-        || (seq != nullptr && seq->version != lastAudioSequenceVersion))
+    const bool rewind = rewindRequested.exchange (false, std::memory_order_acq_rel);
+    const bool sequenceChanged = seq != nullptr && seq->version != lastAudioSequenceVersion;
+
+    if (rewind || sequenceChanged)
     {
         if (wasPlaying)
             releaseSoundingNotes (midiMessages, 0);
 
-        playheadSeconds = 0.0;
-        nextEventIndex = 0;
+        if (sequenceChanged && ! rewind && seq->keepPlayhead)
+        {
+            seekTo (*seq, playheadSeconds);
+        }
+        else
+        {
+            playheadSeconds = 0.0;
+            nextEventIndex = 0;
+        }
         lastAudioSequenceVersion = seq != nullptr ? seq->version : 0;
     }
 

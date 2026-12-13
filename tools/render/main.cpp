@@ -1,9 +1,11 @@
 #include <algorithm>
+#include <optional>
 #include <iostream>
 #include <vector>
 
 #include <juce_core/juce_core.h>
 
+#include "plugin/NogSequence.h"
 #include "plugin/OfflineWavRenderer.h"
 
 namespace
@@ -12,6 +14,10 @@ namespace
 struct RenderOptions
 {
     juce::String midiPath;
+    juce::String nogPath;
+    bool useNogPatch { true };
+    bool nogPatchApplied { false };
+    std::optional<nominalgain::plugin::NogSequence> nog;
     juce::String outPath { "renders/out.wav" };
     int testNote { 69 };
     double durationSeconds { 1.0 };
@@ -25,6 +31,10 @@ void printUsage()
 {
     std::cout << "Usage: NominalGainRender [options]\n"
               << "  --midi <file.mid>                Input MIDI file (if omitted, renders --note)\n"
+              << "  --nog <file.nog>                 Input NominalGain pattern (uses its BPM and loop length;\n"
+              << "                                   its embedded synthParameters are the base patch\n"
+              << "                                   unless --preset/--no-nog-patch; other flags override)\n"
+              << "  --no-nog-patch                   Ignore the .nog file's embedded synthParameters\n"
               << "  --include-drums                  Include GM channel 10 drum notes (default: skipped)\n"
               << "  --note <0..127>                  Single MIDI note to render (default: 69 = A4)\n"
               << "  --duration <sec>                 Single-note duration in seconds (default: 1.0)\n"
@@ -55,6 +65,38 @@ void printUsage()
 
 bool parseArgs (int argc, char* argv[], RenderOptions& opts)
 {
+    // Pass 1: choose the base patch (preset, or the .nog's embedded patch), so that every
+    // individual flag in pass 2 overrides it regardless of argument order.
+    bool presetGiven = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        const juce::String arg (argv[i]);
+        if (arg == "--no-nog-patch")
+            opts.useNogPatch = false;
+        else if (arg == "--preset")
+            presetGiven = true;
+        else if (arg == "--nog" && i + 1 < argc)
+            opts.nogPath = argv[++i];
+    }
+
+    if (opts.nogPath.isNotEmpty())
+    {
+        const auto nogFile = juce::File::getCurrentWorkingDirectory().getChildFile (opts.nogPath);
+        juce::String error;
+        opts.nog = nominalgain::plugin::NogSequence::loadFromFile (nogFile, &error);
+        if (! opts.nog.has_value())
+        {
+            std::cerr << error << "\n";
+            return false;
+        }
+
+        if (opts.useNogPatch && ! presetGiven && opts.nog->synthParameters.has_value())
+        {
+            opts.params = *opts.nog->synthParameters;
+            opts.nogPatchApplied = true;
+        }
+    }
+
     for (int i = 1; i + 1 < argc; ++i)
     {
         if (juce::String (argv[i]) == "--preset")
@@ -86,6 +128,10 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             (void) nextValue();
         else if (arg == "--midi")
             opts.midiPath = nextValue();
+        else if (arg == "--nog")
+            (void) nextValue(); // loaded in pass 1
+        else if (arg == "--no-nog-patch")
+            continue;
         else if (arg == "--include-drums")
             opts.includeDrums = true;
         else if (arg == "--out")
@@ -162,7 +208,23 @@ int main (int argc, char* argv[])
     std::vector<nominalgain::dsp::TimedMidiEvent> events;
     double sequenceEndSeconds = 0.0;
 
-    if (opts.midiPath.isNotEmpty())
+    if (opts.nog.has_value() && opts.midiPath.isNotEmpty())
+    {
+        std::cerr << "Use either --midi or --nog, not both.\n";
+        return 1;
+    }
+
+    if (opts.nog.has_value())
+    {
+        events = opts.nog->toTimedMidiEvents (&sequenceEndSeconds);
+        std::cout << "Pattern: " << opts.nog->notes.size() << " notes, " << opts.nog->bpm << " BPM, "
+                  << opts.nog->lengthBeats << " beats"
+                  << (opts.nog->synthParameters.has_value()
+                          ? (opts.nogPatchApplied ? " (embedded patch)" : " (embedded patch ignored)")
+                          : "")
+                  << "\n";
+    }
+    else if (opts.midiPath.isNotEmpty())
     {
         const juce::File midiFileObj = juce::File::getCurrentWorkingDirectory().getChildFile (opts.midiPath);
         juce::String error;
