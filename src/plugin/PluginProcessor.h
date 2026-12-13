@@ -5,6 +5,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "dsp/SynthEngine.h"
 #include "plugin/MidiFilePlayer.h"
+#include "plugin/NogSequence.h"
 
 class NominalGainAudioProcessor final : public juce::AudioProcessor
 {
@@ -39,10 +40,22 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     void applyPreset (int index);
+    void applySynthParameters (const nominalgain::dsp::SynthParameters& params);
+
+    // Piano Roll pattern (UI/message thread only).
+    nominalgain::plugin::NogSequence& getNogSequence() noexcept { return nogSequence; }
+    const juce::String& getNogName() const noexcept { return nogName; }
+    void setNogName (const juce::String& name) { nogName = name; }
+    /** Publishes the current pattern to the MIDI player (keepPlayhead = live edit while playing). */
+    void pushNogToPlayer (bool keepPlayhead);
+    /** True while the player's active sequence is the Piano Roll pattern (not a loaded .mid). */
+    bool isNogActiveInPlayer() const noexcept;
 
     juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
     nominalgain::plugin::MidiFilePlayer& getMidiFilePlayer() noexcept { return midiFilePlayer; }
+    nominalgain::dsp::SynthParameters getParametersSnapshot() const noexcept { return readParametersFromAtomics(); }
+    double getActiveSampleRate() const noexcept { return getSampleRate() > 0.0 ? getSampleRate() : 48000.0; }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -54,6 +67,9 @@ private:
     juce::MidiKeyboardState keyboardState;
     nominalgain::plugin::MidiFilePlayer midiFilePlayer;
     nominalgain::dsp::SynthEngine synthEngine;
+    nominalgain::plugin::NogSequence nogSequence;
+    juce::String nogName { "Untitled.nog" };
+    std::uint64_t nogPlayerVersion { 0 };
     int currentProgramIndex { 0 };
 
     std::atomic<float>* waveformParam { nullptr };

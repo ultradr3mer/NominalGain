@@ -1,13 +1,12 @@
 #include <algorithm>
-#include <cmath>
+#include <optional>
 #include <iostream>
-#include <string>
 #include <vector>
 
-#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
 
-#include "dsp/SynthEngine.h"
+#include "plugin/NogSequence.h"
+#include "plugin/OfflineWavRenderer.h"
 
 namespace
 {
@@ -15,11 +14,16 @@ namespace
 struct RenderOptions
 {
     juce::String midiPath;
+    juce::String nogPath;
+    bool useNogPatch { true };
+    bool nogPatchApplied { false };
+    std::optional<nominalgain::plugin::NogSequence> nog;
     juce::String outPath { "renders/out.wav" };
     int testNote { 69 };
     double durationSeconds { 1.0 };
-    double tailSeconds { 0.5 };
+    double tailSeconds { -1.0 }; // < 0 means auto-estimate from amp release + reverb tail
     double sampleRate { 48000.0 };
+    bool includeDrums { false };
     nominalgain::dsp::SynthParameters params { nominalgain::dsp::SynthParameters::referencePluck() };
 };
 
@@ -27,9 +31,14 @@ void printUsage()
 {
     std::cout << "Usage: NominalGainRender [options]\n"
               << "  --midi <file.mid>                Input MIDI file (if omitted, renders --note)\n"
+              << "  --nog <file.nog>                 Input NominalGain pattern (uses its BPM and loop length;\n"
+              << "                                   its embedded synthParameters are the base patch\n"
+              << "                                   unless --preset/--no-nog-patch; other flags override)\n"
+              << "  --no-nog-patch                   Ignore the .nog file's embedded synthParameters\n"
+              << "  --include-drums                  Include GM channel 10 drum notes (default: skipped)\n"
               << "  --note <0..127>                  Single MIDI note to render (default: 69 = A4)\n"
               << "  --duration <sec>                 Single-note duration in seconds (default: 1.0)\n"
-              << "  --tail <sec>                     Extra render tail after last event (default: 0.5)\n"
+              << "  --tail <sec>                     Extra tail in seconds (default: auto from release/reverb)\n"
               << "  --out <file.wav>                 Output WAV path (default: renders/out.wav)\n"
               << "  --samplerate <hz>                Sample rate (default: 48000)\n"
               << "  --preset <reference-pluck|open-saw>\n"
@@ -44,12 +53,50 @@ void printUsage()
               << "  --filter-sustain <0..1>          Filter sustain level\n"
               << "  --filter-release <ms>            Filter release ms\n"
               << "  --vel-to-filter <0..1>           Velocity to filter envelope amount\n"
+              << "  --amp-attack <ms>                Amp attack ms\n"
+              << "  --amp-decay <ms>                 Amp decay ms\n"
+              << "  --amp-sustain <0..1>             Amp sustain level\n"
+              << "  --amp-release <ms>               Amp release ms\n"
+              << "  --reverb <on|off>                Enable stereo reverb\n"
+              << "  --reverb-mix <0..1>              Reverb wet mix\n"
+              << "  --reverb-size <0..1>             Reverb room size\n"
               << "  --gain <db>                      Output gain dB\n";
 }
 
 bool parseArgs (int argc, char* argv[], RenderOptions& opts)
 {
-    // Apply --preset first if present so explicit parameter overrides win regardless of order.
+    // Pass 1: choose the base patch (preset, or the .nog's embedded patch), so that every
+    // individual flag in pass 2 overrides it regardless of argument order.
+    bool presetGiven = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        const juce::String arg (argv[i]);
+        if (arg == "--no-nog-patch")
+            opts.useNogPatch = false;
+        else if (arg == "--preset")
+            presetGiven = true;
+        else if (arg == "--nog" && i + 1 < argc)
+            opts.nogPath = argv[++i];
+    }
+
+    if (opts.nogPath.isNotEmpty())
+    {
+        const auto nogFile = juce::File::getCurrentWorkingDirectory().getChildFile (opts.nogPath);
+        juce::String error;
+        opts.nog = nominalgain::plugin::NogSequence::loadFromFile (nogFile, &error);
+        if (! opts.nog.has_value())
+        {
+            std::cerr << error << "\n";
+            return false;
+        }
+
+        if (opts.useNogPatch && ! presetGiven && opts.nog->synthParameters.has_value())
+        {
+            opts.params = *opts.nog->synthParameters;
+            opts.nogPatchApplied = true;
+        }
+    }
+
     for (int i = 1; i + 1 < argc; ++i)
     {
         if (juce::String (argv[i]) == "--preset")
@@ -81,6 +128,12 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             (void) nextValue();
         else if (arg == "--midi")
             opts.midiPath = nextValue();
+        else if (arg == "--nog")
+            (void) nextValue(); // loaded in pass 1
+        else if (arg == "--no-nog-patch")
+            continue;
+        else if (arg == "--include-drums")
+            opts.includeDrums = true;
         else if (arg == "--out")
             opts.outPath = nextValue();
         else if (arg == "--note")
@@ -107,6 +160,23 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             opts.params.filterReleaseMs = juce::jlimit (2.0f, 3000.0f, nextValue().getFloatValue());
         else if (arg == "--vel-to-filter")
             opts.params.velocityToFilter = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--amp-attack")
+            opts.params.ampAttackMs = juce::jlimit (1.0f, 2000.0f, nextValue().getFloatValue());
+        else if (arg == "--amp-decay")
+            opts.params.ampDecayMs = juce::jlimit (5.0f, 3000.0f, nextValue().getFloatValue());
+        else if (arg == "--amp-sustain")
+            opts.params.ampSustain = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--amp-release")
+            opts.params.ampReleaseMs = juce::jlimit (2.0f, 3000.0f, nextValue().getFloatValue());
+        else if (arg == "--reverb")
+        {
+            const auto v = nextValue().toLowerCase();
+            opts.params.reverbEnabled = (v == "on" || v == "1" || v == "true");
+        }
+        else if (arg == "--reverb-mix")
+            opts.params.reverbMix = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--reverb-size")
+            opts.params.reverbSize = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
         else if (arg == "--gain")
             opts.params.outputGainDb = juce::jlimit (-60.0f, 6.0f, nextValue().getFloatValue());
         else if (arg == "--waveform")
@@ -135,109 +205,62 @@ int main (int argc, char* argv[])
     if (! parseArgs (argc, argv, opts))
         return 1;
 
-    juce::MidiMessageSequence sequence;
+    std::vector<nominalgain::dsp::TimedMidiEvent> events;
+    double sequenceEndSeconds = 0.0;
 
-    if (opts.midiPath.isNotEmpty())
+    if (opts.nog.has_value() && opts.midiPath.isNotEmpty())
+    {
+        std::cerr << "Use either --midi or --nog, not both.\n";
+        return 1;
+    }
+
+    if (opts.nog.has_value())
+    {
+        events = opts.nog->toTimedMidiEvents (&sequenceEndSeconds);
+        std::cout << "Pattern: " << opts.nog->notes.size() << " notes, " << opts.nog->bpm << " BPM, "
+                  << opts.nog->lengthBeats << " beats"
+                  << (opts.nog->synthParameters.has_value()
+                          ? (opts.nogPatchApplied ? " (embedded patch)" : " (embedded patch ignored)")
+                          : "")
+                  << "\n";
+    }
+    else if (opts.midiPath.isNotEmpty())
     {
         const juce::File midiFileObj = juce::File::getCurrentWorkingDirectory().getChildFile (opts.midiPath);
-        juce::FileInputStream stream (midiFileObj);
-        if (! stream.openedOk())
+        juce::String error;
+        if (! nominalgain::plugin::OfflineWavRenderer::loadMidiEventsFromFile (
+                midiFileObj, events, sequenceEndSeconds, ! opts.includeDrums, &error))
         {
-            std::cerr << "Failed to open MIDI file: " << midiFileObj.getFullPathName() << "\n";
+            std::cerr << error << "\n";
             return 1;
         }
-
-        juce::MidiFile midiFile;
-        if (! midiFile.readFrom (stream))
-        {
-            std::cerr << "Invalid MIDI file: " << midiFileObj.getFullPathName() << "\n";
-            return 1;
-        }
-
-        midiFile.convertTimestampTicksToSeconds();
-        for (int t = 0; t < midiFile.getNumTracks(); ++t)
-        {
-            if (const auto* track = midiFile.getTrack (t))
-                sequence.addSequence (*track, 0.0);
-        }
-        sequence.updateMatchedPairs();
-        sequence.sort();
     }
     else
     {
-        sequence.addEvent (juce::MidiMessage::noteOn (1, opts.testNote, 0.85f), 0.0);
-        sequence.addEvent (juce::MidiMessage::noteOff (1, opts.testNote), opts.durationSeconds);
-    }
-
-    const double totalSeconds = sequence.getEndTime() + opts.tailSeconds;
-    const int totalSamples = std::max (1, static_cast<int> (std::ceil (totalSeconds * opts.sampleRate)));
-    constexpr int blockSize = 512;
-
-    nominalgain::dsp::SynthEngine engine;
-    engine.setParameters (opts.params);
-    engine.prepare (opts.sampleRate, blockSize);
-
-    juce::AudioBuffer<float> output (2, totalSamples);
-    output.clear();
-
-    juce::AudioBuffer<float> blockBuffer (2, blockSize);
-    juce::MidiBuffer blockMidi;
-
-    int eventIndex = 0;
-    const int numEvents = sequence.getNumEvents();
-
-    for (int sampleOffset = 0; sampleOffset < totalSamples; sampleOffset += blockSize)
-    {
-        const int numSamples = std::min (blockSize, totalSamples - sampleOffset);
-        blockBuffer.setSize (2, numSamples, false, false, true);
-        blockMidi.clear();
-
-        while (eventIndex < numEvents)
-        {
-            const auto* holder = sequence.getEventPointer (eventIndex);
-            const int eventSample = static_cast<int> (std::llround (holder->message.getTimeStamp() * opts.sampleRate));
-            if (eventSample >= sampleOffset + numSamples)
-                break;
-
-            const int localSample = juce::jlimit (0, numSamples - 1, eventSample - sampleOffset);
-            blockMidi.addEvent (holder->message, localSample);
-            ++eventIndex;
-        }
-
-        engine.process (blockBuffer, blockMidi);
-
-        for (int ch = 0; ch < 2; ++ch)
-            output.copyFrom (ch, sampleOffset, blockBuffer, ch, 0, numSamples);
+        events.push_back ({ 0.0, juce::MidiMessage::noteOn (1, opts.testNote, 0.85f) });
+        events.push_back ({ opts.durationSeconds, juce::MidiMessage::noteOff (1, opts.testNote) });
+        sequenceEndSeconds = opts.durationSeconds;
     }
 
     const juce::File outFile = juce::File::getCurrentWorkingDirectory().getChildFile (opts.outPath);
-    outFile.getParentDirectory().createDirectory();
-    if (outFile.existsAsFile())
-        outFile.deleteFile();
+    int totalSamples = 0;
+    double totalSeconds = 0.0;
+    juce::String error;
 
-    juce::WavAudioFormat wavFormat;
-    std::unique_ptr<juce::OutputStream> outStream (outFile.createOutputStream());
-    auto* fileStreamPtr = dynamic_cast<juce::FileOutputStream*> (outStream.get());
-    if (fileStreamPtr == nullptr || ! fileStreamPtr->openedOk())
+    if (! nominalgain::plugin::OfflineWavRenderer::renderEventsToWavFile (
+            events,
+            sequenceEndSeconds,
+            opts.tailSeconds,
+            opts.sampleRate,
+            opts.params,
+            outFile,
+            &totalSamples,
+            &totalSeconds,
+            &error))
     {
-        std::cerr << "Failed to open output WAV for writing: " << outFile.getFullPathName() << "\n";
+        std::cerr << error << "\n";
         return 1;
     }
-
-    auto writer = wavFormat.createWriterFor (
-        outStream,
-        juce::AudioFormatWriterOptions()
-            .withSampleRate (opts.sampleRate)
-            .withNumChannels (2)
-            .withBitsPerSample (24));
-    if (writer == nullptr)
-    {
-        std::cerr << "Failed to create WAV writer.\n";
-        return 1;
-    }
-
-    writer->writeFromAudioSampleBuffer (output, 0, totalSamples);
-    writer.reset();
 
     std::cout << "Rendered " << totalSamples << " samples ("
               << totalSeconds << " s @ " << opts.sampleRate << " Hz) to "

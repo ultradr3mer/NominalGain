@@ -2,7 +2,7 @@
 
 A synthesizer plugin (VST3/LV2) and standalone desktop app for Linux, built with C++ and JUCE. Its first goal is to recreate one specific lead sound: a bright saw pluck taken from a recording.
 
-**Status (2026-11-29):** Milestone **M2 (The pluck)** complete — Filter ADSR + envelope amount + velocity→filter, zero-lag 4-pole `Ladder24Filter` / SVF LPF, `"Reference Pluck"` factory default preset, and passing saw + spectral-centroid filter-envelope tests. Next step: milestone **M3** in [PROJECT.md](PROJECT.md).
+**Status (2026-12-13):** **chord bar** (Note / Major / Minor triads + Gm–F–Dm–E♭ progression pads) and `.nog` pattern format + **Piano Roll** editor complete (edit, import `.mid`, live playback, Render WAV, `NominalGainRender --nog`), on top of reverb, MIDI file player and the shared `OfflineWavRenderer`. Next step: sound-tuning iteration.
 
 **For agents:** read [PROJECT.md](PROJECT.md) first. It holds the concept, every decision made so far with its reason, scope, architecture, rules, verification approach and open questions. This README only explains *what is where* and how to build and run it.
 
@@ -53,12 +53,50 @@ Run the automated DSP test suite:
 ctest --test-dir build --output-on-failure
 ```
 
-Render a test note or MIDI file offline at 48 kHz:
+Render a test note or MIDI file offline at 48 kHz (automatically captures amp release + reverb tail unless `--tail` is set):
 
 ```bash
 ./build/NominalGainRender --note 69 --duration 1.0 --out renders/a4.wav
-./build/NominalGainRender --midi reference/analysis/lead_melody_mono.mid --out renders/lead.wav
+./build/NominalGainRender --midi reference/analysis/lead_melody_mono.mid --reverb on --reverb-mix 0.25 --out renders/lead.wav
 ```
+
+Render a `.nog` Piano Roll pattern headless. Its embedded `synthParameters` are the base patch unless `--preset` or `--no-nog-patch` is given; any individual flag (e.g. `--cutoff`) still overrides:
+
+```bash
+./build/NominalGainRender --nog patterns/hook.nog --out renders/hook.wav
+./build/NominalGainRender --nog patterns/hook.nog --no-nog-patch --reverb on --out renders/hook_ref.wav
+```
+
+Or click **Render WAV...** directly in the app's MIDI player bar to export the active sequence (a loaded `.mid` or the Piano Roll pattern) using your current live synth settings.
+
+### 4. Chord bar
+
+The row above the on-screen keyboard (in both views):
+
+- **CHORDS `Note | Major | Minor`:** in *Major*/*Minor*, a click on the keyboard (or a musical-typing key) plays the root-position triad on that note; drag across the keys to change chords. *Note* plays single notes as before.
+- **PROGRESSION `Gm  F  Dm  E♭`:** the reference progression (PROJECT.md §3.1), root position with roots in octave 3 (G3, F3, D3, E♭3). Hold a pad with the mouse, or hold keys `1`–`4`.
+- Notes shared by two held chords keep sounding until the last chord releases them.
+
+### 5. Piano Roll & `.nog` patterns
+
+Switch the header toggle from **Synth** to **Piano Roll**. The pattern becomes the player's sequence, so **Play**/**Loop**/**Render WAV...** in the player bar act on it.
+
+- **Toolbar:** `New`, `Open .nog...` (with **Recall patch** on, its saved synth settings are applied too; off = notes only), `Save .nog...` (always embeds the current patch), `Import .mid...` (keeps the file's tempo, skips GM channel 10 drums; e.g. `reference/analysis/lead_melody_mono.mid`), `BPM`, `Bars`, `Snap` (`1/4`, `1/8`, `1/16`, `Off`).
+- **Mouse:** click an empty cell to add a note (drag to set its length), drag a note to move it, drag its right edge to resize, Shift-drag or the **Vel** lane for velocity, right-click to delete. Click the key strip to audition a pitch.
+- **Keys:** `Delete`/`Backspace` removes the selected note; musical typing keeps working. Wheel scrolls pitch, Shift+wheel scrolls time, Ctrl+wheel zooms time.
+- Edits are applied to the running playback without restarting it. The pattern is also stored in the plugin state (DAW projects).
+
+`.nog` is plain JSON; beats are quarter notes:
+
+```json
+{
+  "version": 1, "bpm": 140.0, "timeSigNum": 4, "timeSigDen": 4, "lengthBeats": 16.0,
+  "notes": [ { "pitch": 67, "startBeat": 0.0, "durationBeats": 0.75, "velocity": 0.85 } ],
+  "synthParameters": { "waveform": "saw", "filterType": "ladder", "cutoff": 850.0, "reverbEnabled": false }
+}
+```
+
+`synthParameters` is optional; its keys are the APVTS parameter IDs (`waveform`, `filterType`, `cutoff`, `resonance`, `filterEnvAmount`, `velocityToFilter`, `filterAttack/Decay/Sustain/Release`, `ampAttack/Decay/Sustain/Release`, `reverbEnabled`, `reverbMix`, `reverbSize`, `outputGain`). Missing keys fall back to "Reference Pluck"; values are clamped to the parameter ranges. The pattern loops over `lengthBeats`; notes starting at or past it are kept but not played.
 
 Install plugins locally for DAWs:
 
@@ -78,11 +116,11 @@ cp -r build/NominalGain_artefacts/Release/LV2/NominalGain.lv2 ~/.lv2/
 | `.gitignore` | Ignores build output, Python venvs, editor folders, test renders | Keeps the repo clean |
 | `CMakeLists.txt` | C++20 + JUCE 8 (`8.0.17-security`) CMake build for `NominalGainDSP`, Standalone, VST3, LV2, `NominalGainRender`, and `NominalGainTests` | Single build definition |
 | `PROJECT.md` | Project spec: concept, decisions D1–D12, measured & listening sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
-| `src/dsp/` | Pure DSP (`SynthParameters`, `PolyBlepOscillator`, `Ladder24Filter`, `Voice`, `SynthEngine`), free of GUI/plugin-host includes | Testable headless core |
-| `src/plugin/` | `NominalGainAudioProcessor` (`juce::AudioProcessor`, APVTS parameters, `MidiKeyboardState`, `processBlock`) | Plugin + standalone audio/MIDI host entry point |
-| `src/ui/` | `NominalGainAudioProcessorEditor` (controls, `MidiKeyboardComponent`, computer-keyboard typing) | Plugin + testbench UI |
-| `tools/render/` | Offline WAV renderer CLI (`NominalGainRender`) using `SynthEngine` | Headless MIDI/note rendering for verification |
-| `tests/` | Automated JUCE `UnitTest` suite (`NominalGainTests`) | Headless DSP & render verification |
+| `src/dsp/` | Pure DSP (`SynthParameters`, `PolyBlepOscillator`, `Ladder24Filter`, `Voice`, `SynthEngine`, `SequenceRenderer`), free of GUI/plugin-host includes | Testable headless core |
+| `src/plugin/` | `NominalGainAudioProcessor` (APVTS, owns the Piano Roll pattern), `Chords.h` (triads, progression pads, note ref-counting), `MidiFilePlayer` (lock-free playback of `.mid` or `.nog` sequences, live-edit pointer swap), `NogSequence` (`.nog` JSON format, beat→event conversion, `.mid` import), `OfflineWavRenderer` (24-bit WAV export) | Plugin + standalone audio/MIDI host entry point |
+| `src/ui/` | `NominalGainAudioProcessorEditor` (Synth / Piano Roll view toggle, controls, reverb, MIDI player + Render WAV bar, chord bar, computer-keyboard typing), `ChordKeyboardComponent` (on-screen keyboard that plays triads in chord mode), `PianoRollComponent` (pattern editor) | Plugin + testbench UI |
+| `tools/render/` | Offline WAV renderer CLI (`NominalGainRender`) sharing `OfflineWavRenderer`; renders `--note`, `--midi` or `--nog` | Headless rendering for verification |
+| `tests/` | Automated JUCE `UnitTest` suite (`SynthEngineTests`, `MidiFilePlayerTests`, `OfflineRenderTests`, `NogSequenceTests`, `ChordTests`) | Headless DSP, playback, `.nog` format, chords & render verification |
 | `reference/` | Everything about the target sound. **Read-only input**: don't modify, and don't put build output here. | The sound the synth is meant to recreate, plus how it was measured |
 
 ### `reference/recording/`

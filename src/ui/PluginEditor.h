@@ -1,10 +1,16 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <memory>
+#include <thread>
+#include <vector>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "plugin/Chords.h"
 #include "plugin/PluginProcessor.h"
+#include "ui/ChordKeyboardComponent.h"
+#include "ui/PianoRollComponent.h"
 
 class NominalGainAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                             private juce::Timer
@@ -31,8 +37,20 @@ private:
     void configureSlider (juce::Slider& slider, juce::Label& label, const juce::String& text);
     void releaseAllTypedNotes();
 
+    // Chords: every source (mouse on the keyboard, each typed key, each pad) holds
+    // its own notes; NoteRefCounter keeps shared notes on until the last release.
+    void startHeldChord (nominalgain::plugin::ChordNotes& held, const nominalgain::plugin::ChordNotes& chord);
+    void stopHeldChord (nominalgain::plugin::ChordNotes& held);
+    nominalgain::plugin::ChordType getChordMode() const noexcept { return chordMode; }
+    void setChordMode (nominalgain::plugin::ChordType mode);
+    void setPadHeld (size_t padIndex, bool isDown, bool fromKey);
+    juce::Rectangle<int> getChordBarArea() const;
+
     void launchMidiFileChooser();
+    void launchWavRenderChooser();
     void updatePlayerControls();
+    void setPianoRollVisible (bool shouldShow);
+    std::vector<juce::Component*> getSynthViewComponents();
     juce::Rectangle<int> getContentArea() const;
     juce::Rectangle<int> getColumnArea (int index) const;
     juce::Rectangle<int> getPlayerBarArea() const;
@@ -41,6 +59,10 @@ private:
     static constexpr int kNumColumns = 4;
     static constexpr int kKeyboardHeight = 104;
     static constexpr int kPlayerBarHeight = 48;
+    static constexpr int kChordBarHeight = 44;
+    static constexpr int kSynthViewHeight = 564;
+    static constexpr int kPianoRollViewHeight = 744;
+    static constexpr float kChordVelocity = 0.85f;
 
     NominalGainAudioProcessor& audioProcessor;
 
@@ -48,6 +70,12 @@ private:
     juce::ComboBox filterTypeBox;
     juce::Label waveformLabel;
     juce::Label filterTypeLabel;
+
+    juce::TextButton synthViewButton { "Synth" };
+    juce::TextButton pianoRollViewButton { "Piano Roll" };
+    std::unique_ptr<PianoRollComponent> pianoRoll;
+    bool showingPianoRoll { false };
+    std::uint64_t lastShownSequenceVersion { 0 };
 
     juce::TextButton referencePluckButton { "Reference Pluck" };
     juce::TextButton openSawButton { "Open Saw" };
@@ -78,10 +106,15 @@ private:
     juce::TextButton loadMidiButton { "Load MIDI..." };
     juce::TextButton playStopButton { "Play" };
     juce::ToggleButton loopButton { "Loop" };
+    juce::TextButton renderWavButton { "Render WAV..." };
     juce::Label midiFileLabel;
     juce::Label midiTimeLabel;
     juce::Rectangle<int> progressBounds;
     std::unique_ptr<juce::FileChooser> midiFileChooser;
+    std::unique_ptr<juce::FileChooser> wavExportChooser;
+    juce::File lastLoadedMidiFile;
+    std::thread renderThread;
+    std::atomic<bool> renderInProgress { false };
 
     juce::Label cutoffLabel;
     juce::Label resonanceLabel;
@@ -101,7 +134,20 @@ private:
 
     juce::Label octaveBadge;
 
-    juce::MidiKeyboardComponent keyboardComponent;
+    ChordKeyboardComponent keyboardComponent;
+
+    juce::Label chordModeLabel;
+    juce::TextButton chordNoteButton { "Note" };
+    juce::TextButton chordMajorButton { "Major" };
+    juce::TextButton chordMinorButton { "Minor" };
+    juce::Label progressionLabel;
+    std::array<juce::TextButton, nominalgain::plugin::kProgressionPads.size()> padButtons;
+    nominalgain::plugin::ChordType chordMode { nominalgain::plugin::ChordType::single };
+    nominalgain::plugin::NoteRefCounter chordNoteCounter;
+    nominalgain::plugin::ChordNotes mouseChord;
+    std::array<nominalgain::plugin::ChordNotes, nominalgain::plugin::kProgressionPads.size()> padChords {};
+    std::array<bool, nominalgain::plugin::kProgressionPads.size()> padHeldByMouse {};
+    std::array<bool, nominalgain::plugin::kProgressionPads.size()> padHeldByKey {};
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> waveformAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> filterTypeAttachment;
@@ -130,7 +176,7 @@ private:
         { 'P', 15 }, { ';', 16 }, { '\'', 17 }
     } };
 
-    std::array<int, kKeyMappings.size()> activeTypedNotes {};
+    std::array<nominalgain::plugin::ChordNotes, kKeyMappings.size()> activeTypedChords {};
     int baseOctaveMidi { 60 }; // C4
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NominalGainAudioProcessorEditor)
