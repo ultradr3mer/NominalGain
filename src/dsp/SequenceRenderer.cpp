@@ -10,12 +10,28 @@ namespace nominalgain::dsp
 double SequenceRenderer::estimateTailSeconds (const SynthParameters& params) noexcept
 {
     const double releaseSec = std::max (0.002, static_cast<double> (params.ampReleaseMs) / 1000.0);
-    if (! params.reverbEnabled || params.reverbMix <= 1.0e-5f)
-        return releaseSec + 0.1;
 
-    const double feedback = 0.7 + 0.28 * static_cast<double> (std::clamp (params.reverbSize, 0.0f, 1.0f));
-    const double reverbT60 = 0.03 * std::log (1.0e-3) / std::log (feedback);
-    return releaseSec + reverbT60 + 0.1;
+    // Ping-pong delay: repeats until feedback^n falls below -60 dB.
+    double delayTail = 0.0;
+    if (params.delayEnabled && params.delayMix > 1.0e-5f)
+    {
+        const double bpm = std::clamp (static_cast<double> (params.tempoBpm), 40.0, 300.0);
+        const double delaySec = std::min (2.0, delayDivisionBeats (params.delayDivision) * 60.0 / bpm);
+        const double feedback = std::clamp (static_cast<double> (params.delayFeedback), 0.01, 0.85);
+        const double repeats = std::log (1.0e-3) / std::log (feedback);
+        delayTail = delaySec * (repeats + 1.0);
+    }
+
+    double reverbT60 = 0.0;
+    if (params.reverbEnabled && params.reverbMix > 1.0e-5f)
+    {
+        // juce::Reverb (Freeverb) comb feedback = 0.7 + 0.28 * roomSize with ~30 ms comb loops.
+        const double feedback = 0.7 + 0.28 * static_cast<double> (std::clamp (params.reverbSize, 0.0f, 1.0f));
+        reverbT60 = 0.03 * std::log (1.0e-3) / std::log (feedback);
+    }
+
+    // The delay feeds the reverb, so their tails add up.
+    return releaseSec + delayTail + reverbT60 + 0.1;
 }
 
 void SequenceRenderer::render (const std::vector<TimedMidiEvent>& events,
