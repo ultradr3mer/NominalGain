@@ -135,6 +135,8 @@ cp -r build/NominalGain_artefacts/Release/LV2/NominalGain.lv2 ~/.lv2/
 |---|---|---|
 | `README.md` | This file: build instructions, overview and file index | Orientation for humans and agents |
 | `.gitignore` | Ignores build output, Python venvs, editor folders, test renders | Keeps the repo clean |
+| `build.sh` | Configures (if needed), builds with `-j 3`, and runs `ctest` | One-command build & test |
+| `run.sh` | Builds if needed and launches the Standalone app | Avoids typing the deep `build/...` binary path |
 | `CMakeLists.txt` | C++20 + JUCE 8 (`8.0.17-security`) CMake build for `NominalGainDSP`, Standalone, VST3, LV2, `NominalGainRender`, and `NominalGainTests` | Single build definition |
 | `PROJECT.md` | Project spec: concept, decisions D1–D12, measured & listening sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
 | `src/dsp/` | Pure DSP, free of GUI/plugin-host includes: `SynthParameters` (patch + factory presets), `PolyBlepOscillator`, `Ladder24Filter`, `Voice` (stereo unison stack + mid layer → stereo LPF → ADSRs), `SynthEngine` (8 voices, then ping-pong delay → reverb with low-cut → sidechain → gain), `SequenceRenderer` (offline render, tail estimate) | Testable headless core |
