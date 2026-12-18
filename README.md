@@ -74,7 +74,7 @@ Try the §3.2 supersaw sound, or add FX to any patch (tempo for delay/sidechain:
 ./build/NominalGainRender --nog patterns/hook.nog --unison 7 --detune 0.3 --spread 0.8 --delay on --delay-div 3/16 --sidechain on --out renders/hook_wide.wav
 ```
 
-New flags: `--unison <1..7>`, `--detune <0..1>`, `--spread <0..1>`, `--mid-layer <0..1>`, `--reverb-low-cut <hz>`, `--delay <on|off>`, `--delay-div <1/8|3/16|1/4>`, `--delay-feedback <0..0.85>`, `--delay-mix <0..1>`, `--sidechain <on|off>`, `--sidechain-depth <0..0.85>`, `--bpm <40..300>`; `--preset` also accepts `trance-supersaw`. `--help` lists everything.
+New flags: `--drive <0..1>`, `--unison <1..7>`, `--detune <0..1>`, `--spread <0..1>`, `--mid-layer <0..1>`, `--reverb-low-cut <hz>`, `--delay <on|off>`, `--delay-div <1/8|3/16|1/4>`, `--delay-feedback <0..0.85>`, `--delay-mix <0..1>`, `--sidechain <on|off>`, `--sidechain-depth <0..0.85>`, `--bpm <40..300>`; `--preset` also accepts `trance-supersaw` and `hard-pluck`. `--help` lists everything.
 
 Or click **Render WAV...** directly in the app's MIDI player bar to export the active sequence (a loaded `.mid` or the Piano Roll pattern) using your current live synth settings.
 
@@ -82,7 +82,8 @@ Or click **Render WAV...** directly in the app's MIDI player bar to export the a
 
 The Synth view has two rows of panels: **Oscillator · Filter · Filter Envelope · Amp Envelope & Output** on top, **Reverb · Delay · Sidechain · Tempo** below.
 
-- **Presets (header):** *Reference Pluck* = the measured target of PROJECT.md §3.1 (one dry saw); *Open Saw* = test patch; *Trance Supersaw* = the §3.2 listening target (7 voices, detune 0.30, spread 0.80, dotted-1/8 delay into the reverb). Presets never change the tempo.
+- **Presets (header):** *Reference Pluck* = the measured target of PROJECT.md §3.1 (one dry saw); *Open Saw* = test patch; *Trance Supersaw* = the §3.2 listening target (7 voices, detune 0.30, spread 0.80, dotted-1/8 delay into the reverb); *Hard Pluck* = direct, grinding pluck (3-voice tight detune 0.16, narrow spread 0.32, post-filter `Drive` 0.55, minimal room, no delay wash). Presets never change the tempo.
+- **Filter:** `Ladder` (24 dB/oct) or `SVF` (12 dB/oct), cutoff, resonance, envelope amount, velocity → filter, and post-filter `Drive` (`tanh` saturation for harmonic grit).
 - **Oscillator:** `Voices` 1–7 detuned copies of the saw, spread symmetrically (outermost ±50 cents at `Detune` 1) and panned across the stereo field by `Spread`; the level is compensated by 1/√N so changing the voice count keeps the loudness. `Mid Layer` adds a square one octave up for upper-mid bite.
 - **Reverb:** `Low Cut` (20–1000 Hz, default 200 Hz) is a high-pass on the reverb return only, so the low end stays dry and clean.
 - **Delay:** tempo-synced stereo ping-pong (`1/8`, `3/16` = dotted 1/8, `1/4`), feedback and mix. It feeds into the reverb. Switching it off fades its input in 15 ms and lets the echoes ring out.
@@ -116,7 +117,7 @@ Switch the header toggle from **Synth** to **Piano Roll**. The pattern becomes t
 }
 ```
 
-`synthParameters` is optional; its keys are the APVTS parameter IDs (`waveform`, `filterType`, `cutoff`, `resonance`, `filterEnvAmount`, `velocityToFilter`, `filterAttack/Decay/Sustain/Release`, `ampAttack/Decay/Sustain/Release`, `reverbEnabled`, `reverbMix`, `reverbSize`, `reverbLowCut`, `outputGain`, `unisonVoices`, `unisonDetune`, `stereoSpread`, `midLayerMix`, `delayEnabled`, `delayDivision` (`"1/8"`, `"3/16"`, `"1/4"`), `delayFeedback`, `delayMix`, `sidechainEnabled`, `sidechainDepth`). The tempo is not part of `synthParameters`: the pattern's own `bpm` drives delay and sidechain. Missing keys fall back to "Reference Pluck"; values are clamped to the parameter ranges. The pattern loops over `lengthBeats`; notes starting at or past it are kept but not played.
+`synthParameters` is optional; its keys are the APVTS parameter IDs (`waveform`, `filterType`, `cutoff`, `resonance`, `filterEnvAmount`, `velocityToFilter`, `drive`, `filterAttack/Decay/Sustain/Release`, `ampAttack/Decay/Sustain/Release`, `reverbEnabled`, `reverbMix`, `reverbSize`, `reverbLowCut`, `outputGain`, `unisonVoices`, `unisonDetune`, `stereoSpread`, `midLayerMix`, `delayEnabled`, `delayDivision` (`"1/8"`, `"3/16"`, `"1/4"`), `delayFeedback`, `delayMix`, `sidechainEnabled`, `sidechainDepth`). The tempo is not part of `synthParameters`: the pattern's own `bpm` drives delay and sidechain. Missing keys fall back to "Reference Pluck"; values are clamped to the parameter ranges. The pattern loops over `lengthBeats`; notes starting at or past it are kept but not played.
 
 Install plugins locally for DAWs:
 
@@ -138,6 +139,7 @@ cp -r build/NominalGain_artefacts/Release/LV2/NominalGain.lv2 ~/.lv2/
 | `PROJECT.md` | Project spec: concept, decisions D1–D12, measured & listening sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
 | `src/dsp/` | Pure DSP, free of GUI/plugin-host includes: `SynthParameters` (patch + factory presets), `PolyBlepOscillator`, `Ladder24Filter`, `Voice` (stereo unison stack + mid layer → stereo LPF → ADSRs), `SynthEngine` (8 voices, then ping-pong delay → reverb with low-cut → sidechain → gain), `SequenceRenderer` (offline render, tail estimate) | Testable headless core |
 | `src/plugin/` | `NominalGainAudioProcessor` (APVTS, factory presets, tempo/beat source for delay + sidechain, owns the Piano Roll pattern), `Chords.h` (triads, progression pads, note ref-counting), `MidiFilePlayer` (lock-free playback of `.mid` or `.nog` sequences, live-edit pointer swap), `NogSequence` (`.nog` JSON format, beat→event conversion, `.mid` import), `OfflineWavRenderer` (24-bit WAV export) | Plugin + standalone audio/MIDI host entry point |
+| `patterns/` | `reference_intro_arp.nog` — 165.2 BPM 8th-note intro pattern with varied note lengths and embedded `Hard Pluck` patch | Ready-to-load Piano Roll reference pattern |
 | `src/ui/` | `NominalGainAudioProcessorEditor` (Synth / Piano Roll view toggle, 2×4 control panels incl. unison, reverb, delay, sidechain, tempo, MIDI player + Render WAV bar, chord bar, computer-keyboard typing), `ChordKeyboardComponent` (on-screen keyboard that plays triads in chord mode), `PianoRollComponent` (pattern editor) | Plugin + testbench UI |
 | `tools/render/` | Offline WAV renderer CLI (`NominalGainRender`) sharing `OfflineWavRenderer`; renders `--note`, `--midi` or `--nog` | Headless rendering for verification |
 | `tests/` | Automated JUCE `UnitTest` suite (`SynthEngineTests`, `MidiFilePlayerTests`, `OfflineRenderTests`, `NogSequenceTests`, `ChordTests`) | Headless DSP, playback, `.nog` format, chords & render verification |

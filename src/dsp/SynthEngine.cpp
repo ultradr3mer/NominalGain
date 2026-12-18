@@ -55,7 +55,7 @@ void SynthEngine::prepare (double newSampleRate, int maxBlockSize)
     // ~1.5 ms one-pole on the sidechain gain.
     sidechainGainCoeff = static_cast<float> (1.0 - std::exp (-1.0 / (0.0015 * sampleRate)));
 
-    for (auto* s : { &resonanceSmoother, &filterEnvAmountSmoother, &unisonDetuneSmoother, &stereoSpreadSmoother,
+    for (auto* s : { &resonanceSmoother, &filterEnvAmountSmoother, &driveSmoother, &unisonDetuneSmoother, &stereoSpreadSmoother,
                      &reverbSendSmoother, &reverbMixSmoother, &dryDuckSmoother, &delaySendSmoother,
                      &delayMixSmoother, &delayFeedbackSmoother, &sidechainAmountSmoother, &outputGainSmoother })
         s->reset (sampleRate, kSmoothingTimeSeconds);
@@ -66,6 +66,7 @@ void SynthEngine::prepare (double newSampleRate, int maxBlockSize)
     cutoffSmoother.setCurrentAndTargetValue (juce::jlimit (20.0f, 20000.0f, parameters.cutoffHz));
     resonanceSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 0.95f, parameters.resonance));
     filterEnvAmountSmoother.setCurrentAndTargetValue (juce::jlimit (-4.0f, 6.0f, parameters.filterEnvOctaves));
+    driveSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 1.0f, parameters.drive));
     unisonDetuneSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 1.0f, parameters.unisonDetune));
     stereoSpreadSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 1.0f, parameters.stereoSpread));
     reverbSendSmoother.setCurrentAndTargetValue (parameters.reverbEnabled ? 1.0f : 0.0f);
@@ -129,6 +130,7 @@ void SynthEngine::setParameters (const SynthParameters& newParameters) noexcept
     cutoffSmoother.setTargetValue (clampedCutoff);
     resonanceSmoother.setTargetValue (clampedRes);
     filterEnvAmountSmoother.setTargetValue (clampedEnvOct);
+    driveSmoother.setTargetValue (juce::jlimit (0.0f, 1.0f, parameters.drive));
     unisonDetuneSmoother.setTargetValue (juce::jlimit (0.0f, 1.0f, parameters.unisonDetune));
     stereoSpreadSmoother.setTargetValue (juce::jlimit (0.0f, 1.0f, parameters.stereoSpread));
     reverbSendSmoother.setTargetValue (parameters.reverbEnabled ? 1.0f : 0.0f);
@@ -207,6 +209,7 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
             const float cutoff = cutoffSmoother.getNextValue();
             const float res = resonanceSmoother.getNextValue();
             const float envOct = filterEnvAmountSmoother.getNextValue();
+            const float drive = driveSmoother.getNextValue();
             const float detune = unisonDetuneSmoother.getNextValue();
             const float spread = stereoSpreadSmoother.getNextValue();
             if (chunk > 1)
@@ -214,12 +217,13 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
                 cutoffSmoother.skip (chunk - 1);
                 resonanceSmoother.skip (chunk - 1);
                 filterEnvAmountSmoother.skip (chunk - 1);
+                driveSmoother.skip (chunk - 1);
                 unisonDetuneSmoother.skip (chunk - 1);
                 stereoSpreadSmoother.skip (chunk - 1);
             }
 
             for (auto& voice : voices)
-                voice.renderAndAdd (buffer, sampleCursor, chunk, parameters, cutoff, res, envOct, detune, spread);
+                voice.renderAndAdd (buffer, sampleCursor, chunk, parameters, cutoff, res, envOct, detune, spread, drive);
 
             sampleCursor += chunk;
         }

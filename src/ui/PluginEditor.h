@@ -63,7 +63,7 @@ private:
     static constexpr int kKeyboardHeight = 104;
     static constexpr int kPlayerBarHeight = 48;
     static constexpr int kChordBarHeight = 44;
-    static constexpr int kSynthViewHeight = 680;
+    static constexpr int kSynthViewHeight = 710;
     static constexpr int kPianoRollViewHeight = 744;
     static constexpr float kChordVelocity = 0.85f;
 
@@ -83,6 +83,7 @@ private:
     juce::TextButton referencePluckButton { "Reference Pluck" };
     juce::TextButton openSawButton { "Open Saw" };
     juce::TextButton tranceSupersawButton { "Trance Supersaw" };
+    juce::TextButton hardPluckButton { "Hard Pluck" };
 
     // Oscillator: unison / supersaw
     juce::Slider unisonVoicesSlider;
@@ -119,6 +120,7 @@ private:
     juce::Slider resonanceSlider;
     juce::Slider filterEnvAmountSlider;
     juce::Slider velocityToFilterSlider;
+    juce::Slider driveSlider;
 
     juce::Slider filterAttackSlider;
     juce::Slider filterDecaySlider;
@@ -157,6 +159,7 @@ private:
     juce::Label resonanceLabel;
     juce::Label filterEnvAmountLabel;
     juce::Label velocityToFilterLabel;
+    juce::Label driveLabel;
 
     juce::Label filterAttackLabel;
     juce::Label filterDecayLabel;
@@ -192,6 +195,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> resonanceAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterEnvAmountAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> velocityToFilterAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> driveAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterAttackAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterDecayAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> filterSustainAttachment;

@@ -14,6 +14,7 @@ NominalGainAudioProcessor::NominalGainAudioProcessor()
     resonanceParam = apvts.getRawParameterValue ("resonance");
     filterEnvAmountParam = apvts.getRawParameterValue ("filterEnvAmount");
     velocityToFilterParam = apvts.getRawParameterValue ("velocityToFilter");
+    driveParam = apvts.getRawParameterValue ("drive");
     filterAttackParam = apvts.getRawParameterValue ("filterAttack");
     filterDecayParam = apvts.getRawParameterValue ("filterDecay");
     filterSustainParam = apvts.getRawParameterValue ("filterSustain");
@@ -83,6 +84,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout NominalGainAudioProcessor::c
         "Vel -> Filter",
         juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
         defaults.velocityToFilter));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "drive", 1 },
+        "Drive",
+        juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
+        defaults.drive));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "filterAttack", 1 },
@@ -259,6 +266,7 @@ nominalgain::dsp::SynthParameters NominalGainAudioProcessor::getFactoryPreset (i
     {
         case 1:  return nominalgain::dsp::SynthParameters::openSaw();
         case 2:  return nominalgain::dsp::SynthParameters::tranceSupersaw();
+        case 3:  return nominalgain::dsp::SynthParameters::hardPluck();
         default: return nominalgain::dsp::SynthParameters::referencePluck();
     }
 }
@@ -277,6 +285,7 @@ void NominalGainAudioProcessor::applySynthParameters (const nominalgain::dsp::Sy
     setParamValue ("resonance", preset.resonance);
     setParamValue ("filterEnvAmount", preset.filterEnvOctaves);
     setParamValue ("velocityToFilter", preset.velocityToFilter);
+    setParamValue ("drive", preset.drive);
     setParamValue ("filterAttack", preset.filterAttackMs);
     setParamValue ("filterDecay", preset.filterDecayMs);
     setParamValue ("filterSustain", preset.filterSustain);
@@ -357,6 +366,7 @@ nominalgain::dsp::SynthParameters NominalGainAudioProcessor::readParametersFromA
     p.resonance = resonanceParam->load (std::memory_order_relaxed);
     p.filterEnvOctaves = filterEnvAmountParam->load (std::memory_order_relaxed);
     p.velocityToFilter = velocityToFilterParam->load (std::memory_order_relaxed);
+    p.drive = driveParam->load (std::memory_order_relaxed);
     p.filterAttackMs = filterAttackParam->load (std::memory_order_relaxed);
     p.filterDecayMs = filterDecayParam->load (std::memory_order_relaxed);
     p.filterSustain = filterSustainParam->load (std::memory_order_relaxed);
@@ -435,6 +445,7 @@ const juce::String NominalGainAudioProcessor::getProgramName (int index)
     {
         case 1:  return "Open Saw";
         case 2:  return "Trance Supersaw";
+        case 3:  return "Hard Pluck";
         default: return "Reference Pluck";
     }
 }

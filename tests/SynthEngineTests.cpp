@@ -189,6 +189,7 @@ public:
         testStereoDelayEchoTiming();
         testDelayToggleOffLetsTailRingOut();
         testSidechainDucksOnTheBeat();
+        testDriveAndHardPluckPreset();
     }
 
 private:
@@ -746,6 +747,45 @@ private:
             havePrevious = true;
         }
         expect (maxGainStep < 0.02f, "Sidechain gain jumps by " + juce::String (maxGainStep) + " per sample");
+    }
+
+    void testDriveAndHardPluckPreset()
+    {
+        beginTest ("Drive adds upper-harmonic grit; Hard Pluck preset stays finite and <= 0 dBFS");
+
+        constexpr double sr = 48000.0;
+        auto clean = nominalgain::dsp::SynthParameters::openSaw();
+        clean.cutoffHz = 2500.0f;
+        clean.drive = 0.0f;
+
+        auto driven = clean;
+        driven.drive = 0.7f;
+
+        const auto cleanBuf = renderSingleNote (sr, 69, 0.9f, 0.5, 0.6, clean);
+        const auto drivenBuf = renderSingleNote (sr, 69, 0.9f, 0.5, 0.6, driven);
+
+        const double cleanCentroid = measureHarmonicCentroidHz (cleanBuf.getReadPointer (0), 4800, 12000, 440.0, 16, sr);
+        const double drivenCentroid = measureHarmonicCentroidHz (drivenBuf.getReadPointer (0), 4800, 12000, 440.0, 16, sr);
+        expect (drivenCentroid > cleanCentroid + 150.0,
+                "Drive should push harmonic centroid higher: clean=" + juce::String (cleanCentroid, 1)
+                + " Hz, driven=" + juce::String (drivenCentroid, 1) + " Hz");
+
+        const auto hard = nominalgain::dsp::SynthParameters::hardPluck();
+        float peak = 0.0f;
+        for (const int note : { 62, 67, 69, 70 })
+        {
+            const auto b = renderSingleNote (sr, note, 0.92f, 0.25, 0.5, hard);
+            for (int ch = 0; ch < b.getNumChannels(); ++ch)
+            {
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                {
+                    const float s = b.getSample (ch, i);
+                    expect (std::isfinite (s));
+                    peak = std::max (peak, std::abs (s));
+                }
+            }
+        }
+        expect (peak > 0.02f && peak <= 1.0f, "Hard Pluck peak out of range: " + juce::String (peak));
     }
 };
 

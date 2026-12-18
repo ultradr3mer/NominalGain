@@ -92,6 +92,7 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> resonanceSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> filterEnvAmountSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> driveSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> unisonDetuneSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> stereoSpreadSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> reverbSendSmoother;

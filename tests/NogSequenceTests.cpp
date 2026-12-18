@@ -169,6 +169,7 @@ private:
         patch.delayMix = 0.31f;
         patch.sidechainEnabled = true;
         patch.sidechainDepth = 0.7f;
+        patch.drive = 0.58f;
 
         const auto json = NogSequence::synthParametersToVar (patch);
         expectEquals (json["delayDivision"].toString(), juce::String ("1/4"));
@@ -187,6 +188,7 @@ private:
         expectWithinAbsoluteError (p.delayMix, 0.31f, 1.0e-5f);
         expect (p.sidechainEnabled);
         expectWithinAbsoluteError (p.sidechainDepth, 0.7f, 1.0e-5f);
+        expectWithinAbsoluteError (p.drive, 0.58f, 1.0e-5f);
 
         // A patch written before these keys existed loads as the plain dry single saw.
         const auto old = NogSequence::synthParametersFromVar (juce::JSON::parse (

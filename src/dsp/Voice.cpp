@@ -190,7 +190,8 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
                           float resonanceNorm,
                           float filterEnvOctaves,
                           float unisonDetune,
-                          float stereoSpread) noexcept
+                          float stereoSpread,
+                          float drive) noexcept
 {
     if ((! active && stealTailSamplesRemaining <= 0) || numSamples <= 0)
         return;
@@ -284,6 +285,18 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
                     right[i] = svfFilter.processSample (1, right[i]);
                 }
                 svfFilter.snapToZero();
+            }
+
+            if (drive > 1.0e-5f)
+            {
+                const float clampedDrive = juce::jlimit (0.0f, 1.0f, drive);
+                const float satGain = 1.0f + clampedDrive * 6.0f;
+                const float satNorm = 1.0f / std::tanh (satGain);
+                for (int i = 0; i < chunk; ++i)
+                {
+                    left[i] = std::tanh (left[i] * satGain) * satNorm;
+                    right[i] = std::tanh (right[i] * satGain) * satNorm;
+                }
             }
 
             for (int i = 0; i < chunk; ++i)

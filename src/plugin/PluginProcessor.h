@@ -39,8 +39,8 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    /** Factory presets: 0 = Reference Pluck, 1 = Open Saw, 2 = Trance Supersaw. */
-    static constexpr int kNumFactoryPresets = 3;
+    /** Factory presets: 0 = Reference Pluck, 1 = Open Saw, 2 = Trance Supersaw, 3 = Hard Pluck. */
+    static constexpr int kNumFactoryPresets = 4;
     static nominalgain::dsp::SynthParameters getFactoryPreset (int index) noexcept;
     void applyPreset (int index);
     void applySynthParameters (const nominalgain::dsp::SynthParameters& params);
@@ -92,6 +92,7 @@ private:
     std::atomic<float>* resonanceParam { nullptr };
     std::atomic<float>* filterEnvAmountParam { nullptr };
     std::atomic<float>* velocityToFilterParam { nullptr };
+    std::atomic<float>* driveParam { nullptr };
     std::atomic<float>* filterAttackParam { nullptr };
     std::atomic<float>* filterDecayParam { nullptr };
     std::atomic<float>* filterSustainParam { nullptr };

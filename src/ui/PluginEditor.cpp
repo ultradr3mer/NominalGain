@@ -33,7 +33,7 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     filterTypeLabel.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (filterTypeLabel);
 
-    for (auto* btn : { &referencePluckButton, &openSawButton, &tranceSupersawButton })
+    for (auto* btn : { &referencePluckButton, &openSawButton, &tranceSupersawButton, &hardPluckButton })
     {
         btn->setColour (juce::TextButton::buttonColourId, kPanelColour);
         btn->setColour (juce::TextButton::textColourOffId, kTextPrimary);
@@ -69,13 +69,16 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     referencePluckButton.onClick = [this] { audioProcessor.applyPreset (0); };
     openSawButton.onClick = [this] { audioProcessor.applyPreset (1); };
     tranceSupersawButton.onClick = [this] { audioProcessor.applyPreset (2); };
+    hardPluckButton.onClick = [this] { audioProcessor.applyPreset (3); };
     referencePluckButton.setTooltip ("Measured target (PROJECT.md 3.1): single saw pluck, dry");
     tranceSupersawButton.setTooltip ("Listening target (PROJECT.md 3.2): 7-voice supersaw, dotted-1/8 delay, reverb");
+    hardPluckButton.setTooltip ("Direct grinding pluck: 3-voice tight detune, post-filter drive, minimal room");
 
     configureSlider (cutoffSlider, cutoffLabel, "Cutoff");
     configureSlider (resonanceSlider, resonanceLabel, "Resonance");
     configureSlider (filterEnvAmountSlider, filterEnvAmountLabel, "Env Amt");
     configureSlider (velocityToFilterSlider, velocityToFilterLabel, "Vel->Flt");
+    configureSlider (driveSlider, driveLabel, "Drive");
 
     configureSlider (filterAttackSlider, filterAttackLabel, "Attack");
     configureSlider (filterDecaySlider, filterDecayLabel, "Decay");
@@ -178,6 +181,8 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
         apvts, "filterEnvAmount", filterEnvAmountSlider);
     velocityToFilterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "velocityToFilter", velocityToFilterSlider);
+    driveAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "drive", driveSlider);
     filterAttackAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "filterAttack", filterAttackSlider);
     filterDecayAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
@@ -444,9 +449,10 @@ juce::Rectangle<int> NominalGainAudioProcessorEditor::getChordBarArea() const
 
 void NominalGainAudioProcessorEditor::resized()
 {
-    referencePluckButton.setBounds (180, 10, 124, 26);
-    openSawButton.setBounds (310, 10, 84, 26);
-    tranceSupersawButton.setBounds (400, 10, 130, 26);
+    referencePluckButton.setBounds (172, 10, 118, 26);
+    openSawButton.setBounds (296, 10, 80, 26);
+    tranceSupersawButton.setBounds (382, 10, 122, 26);
+    hardPluckButton.setBounds (510, 10, 92, 26);
 
     const int toggleX = getWidth() - 240 - 16 - 176;
     synthViewButton.setBounds (toggleX, 10, 80, 26);
@@ -495,10 +501,10 @@ void NominalGainAudioProcessorEditor::resized()
 
     auto placeRow = [] (juce::Rectangle<int>& col, juce::Label& lbl, juce::Component& comp)
     {
-        auto row = col.removeFromTop (28);
+        auto row = col.removeFromTop (26);
         lbl.setBounds (row.removeFromLeft (66));
         comp.setBounds (row);
-        col.removeFromTop (8);
+        col.removeFromTop (6);
     };
 
     auto& osc = panels[0];
@@ -514,6 +520,7 @@ void NominalGainAudioProcessorEditor::resized()
     placeRow (filter, resonanceLabel, resonanceSlider);
     placeRow (filter, filterEnvAmountLabel, filterEnvAmountSlider);
     placeRow (filter, velocityToFilterLabel, velocityToFilterSlider);
+    placeRow (filter, driveLabel, driveSlider);
 
     auto& filterEnv = panels[2];
     placeRow (filterEnv, filterAttackLabel, filterAttackSlider);
@@ -854,7 +861,7 @@ void NominalGainAudioProcessorEditor::setPadHeld (size_t padIndex, bool isDown, 
 std::vector<juce::Component*> NominalGainAudioProcessorEditor::getSynthViewComponents()
 {
     return { &waveformBox, &filterTypeBox, &waveformLabel, &filterTypeLabel,
-             &cutoffSlider, &resonanceSlider, &filterEnvAmountSlider, &velocityToFilterSlider,
+             &cutoffSlider, &resonanceSlider, &filterEnvAmountSlider, &velocityToFilterSlider, &driveSlider,
              &filterAttackSlider, &filterDecaySlider, &filterSustainSlider, &filterReleaseSlider,
              &ampAttackSlider, &ampDecaySlider, &ampSustainSlider, &ampReleaseSlider, &outputGainSlider,
              &reverbEnabledButton, &reverbMixSlider, &reverbSizeSlider,
@@ -866,7 +873,7 @@ std::vector<juce::Component*> NominalGainAudioProcessorEditor::getSynthViewCompo
              &delayEnabledLabel, &delayDivisionLabel, &delayFeedbackLabel, &delayMixLabel,
              &sidechainEnabledButton, &sidechainDepthSlider, &sidechainEnabledLabel, &sidechainDepthLabel,
              &tempoSourceBox, &tempoSlider, &tempoSourceLabel, &tempoLabel, &tempoStatusLabel,
-             &cutoffLabel, &resonanceLabel, &filterEnvAmountLabel, &velocityToFilterLabel,
+             &cutoffLabel, &resonanceLabel, &filterEnvAmountLabel, &velocityToFilterLabel, &driveLabel,
              &filterAttackLabel, &filterDecayLabel, &filterSustainLabel, &filterReleaseLabel,
              &ampAttackLabel, &ampDecayLabel, &ampSustainLabel, &ampReleaseLabel, &outputGainLabel };
 }

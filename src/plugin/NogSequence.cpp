@@ -230,6 +230,7 @@ juce::var NogSequence::synthParametersToVar (const SynthParameters& p)
     obj->setProperty ("resonance", tidyFloat (p.resonance));
     obj->setProperty ("filterEnvAmount", tidyFloat (p.filterEnvOctaves));
     obj->setProperty ("velocityToFilter", tidyFloat (p.velocityToFilter));
+    obj->setProperty ("drive", tidyFloat (p.drive));
     obj->setProperty ("filterAttack", tidyFloat (p.filterAttackMs));
     obj->setProperty ("filterDecay", tidyFloat (p.filterDecayMs));
     obj->setProperty ("filterSustain", tidyFloat (p.filterSustain));
@@ -279,6 +280,7 @@ SynthParameters NogSequence::synthParametersFromVar (const juce::var& json)
     p.resonance = readParam (json, "resonance", p.resonance, 0.0f, 0.95f);
     p.filterEnvOctaves = readParam (json, "filterEnvAmount", p.filterEnvOctaves, -4.0f, 6.0f);
     p.velocityToFilter = readParam (json, "velocityToFilter", p.velocityToFilter, 0.0f, 1.0f);
+    p.drive = readParam (json, "drive", p.drive, 0.0f, 1.0f);
     p.filterAttackMs = readParam (json, "filterAttack", p.filterAttackMs, 1.0f, 2000.0f);
     p.filterDecayMs = readParam (json, "filterDecay", p.filterDecayMs, 5.0f, 3000.0f);
     p.filterSustain = readParam (json, "filterSustain", p.filterSustain, 0.0f, 1.0f);

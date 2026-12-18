@@ -48,6 +48,7 @@ struct SynthParameters
     float resonance { 0.22f };          // normalized [0, 0.95]
     float filterEnvOctaves { 3.5f };    // signed octaves [-4, +6]
     float velocityToFilter { 0.35f };   // [0, 1]
+    float drive { 0.0f };               // [0, 1] post-filter saturation / grit
 
     // Unison / supersaw stack (per voice). 1 voice + 0 spread = the plain single saw of §3.1.
     int unisonVoices { 1 };             // [1, 7]
@@ -141,6 +142,39 @@ struct SynthParameters
         p.sidechainEnabled = false;
         p.sidechainDepth = 0.5f;
         p.outputGainDb = -2.5f; // level-matched to Reference Pluck on the reference hook (RMS)
+        return p;
+    }
+
+    /** Direct, grinding pluck: tight 3-voice detune, post-filter drive, minimal room, no delay wash. */
+    static constexpr SynthParameters hardPluck() noexcept
+    {
+        SynthParameters p;
+        p.waveform = Waveform::saw;
+        p.filterType = FilterType::ladder;
+        p.cutoffHz = 1250.0f;
+        p.resonance = 0.28f;
+        p.filterEnvOctaves = 3.5f;
+        p.velocityToFilter = 0.35f;
+        p.drive = 0.55f;
+        p.unisonVoices = 3;
+        p.unisonDetune = 0.16f;
+        p.stereoSpread = 0.32f;
+        p.midLayerMix = 0.12f;
+        p.filterAttackMs = 1.5f;
+        p.filterDecayMs = 135.0f;
+        p.filterSustain = 0.08f;
+        p.filterReleaseMs = 70.0f;
+        p.ampAttackMs = 1.5f;
+        p.ampDecayMs = 175.0f;
+        p.ampSustain = 0.04f;
+        p.ampReleaseMs = 55.0f;
+        p.reverbEnabled = true;
+        p.reverbMix = 0.08f;
+        p.reverbSize = 0.28f;
+        p.reverbLowCutHz = 300.0f;
+        p.delayEnabled = false;
+        p.sidechainEnabled = false;
+        p.outputGainDb = -4.0f;
         return p;
     }
 };

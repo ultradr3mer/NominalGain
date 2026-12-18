@@ -38,7 +38,8 @@ public:
                        float resonanceNorm,
                        float filterEnvOctaves,
                        float unisonDetune,
-                       float stereoSpread) noexcept;
+                       float stereoSpread,
+                       float drive) noexcept;
 
     bool isActive() const noexcept { return active; }
     bool isReleasing() const noexcept { return active && releasing; }

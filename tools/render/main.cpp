@@ -42,7 +42,7 @@ void printUsage()
               << "  --tail <sec>                     Extra tail in seconds (default: auto from release/reverb)\n"
               << "  --out <file.wav>                 Output WAV path (default: renders/out.wav)\n"
               << "  --samplerate <hz>                Sample rate (default: 48000)\n"
-              << "  --preset <reference-pluck|open-saw|trance-supersaw>\n"
+              << "  --preset <reference-pluck|open-saw|trance-supersaw|hard-pluck>\n"
               << "                                   Base preset (default: reference-pluck)\n"
               << "  --waveform <saw|square>          Oscillator waveform\n"
               << "  --filter <ladder|svf>            Filter type\n"
@@ -54,6 +54,7 @@ void printUsage()
               << "  --filter-sustain <0..1>          Filter sustain level\n"
               << "  --filter-release <ms>            Filter release ms\n"
               << "  --vel-to-filter <0..1>           Velocity to filter envelope amount\n"
+              << "  --drive <0..1>                   Post-filter saturation / grit\n"
               << "  --amp-attack <ms>                Amp attack ms\n"
               << "  --amp-decay <ms>                 Amp decay ms\n"
               << "  --amp-sustain <0..1>             Amp sustain level\n"
@@ -125,6 +126,8 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
                 opts.params = nominalgain::dsp::SynthParameters::openSaw();
             else if (presetName == "trance-supersaw")
                 opts.params = nominalgain::dsp::SynthParameters::tranceSupersaw();
+            else if (presetName == "hard-pluck")
+                opts.params = nominalgain::dsp::SynthParameters::hardPluck();
             else
                 opts.params = nominalgain::dsp::SynthParameters::referencePluck();
         }
@@ -181,6 +184,8 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             opts.params.filterReleaseMs = juce::jlimit (2.0f, 3000.0f, nextValue().getFloatValue());
         else if (arg == "--vel-to-filter")
             opts.params.velocityToFilter = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--drive")
+            opts.params.drive = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
         else if (arg == "--amp-attack")
             opts.params.ampAttackMs = juce::jlimit (1.0f, 2000.0f, nextValue().getFloatValue());
         else if (arg == "--amp-decay")
