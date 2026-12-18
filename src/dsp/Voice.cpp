@@ -56,6 +56,9 @@ void Voice::reset() noexcept
     stealTailLeft = 0.0f;
     stealTailRight = 0.0f;
     stealTailSamplesRemaining = 0;
+    pitchEnvLevel = 0.0f;
+    appliedPitchMultiplier = 1.0;
+    frequenciesDirty = true;
 }
 
 void Voice::noteOn (int newMidiNote, float newVelocity, std::uint64_t newStartOrder,
@@ -91,7 +94,9 @@ void Voice::noteOn (int newMidiNote, float newVelocity, std::uint64_t newStartOr
     midLayerOscillator.reset (0.0);
 
     layoutDetune = -1.0f; // force recomputation for the new pitch
+    pitchEnvLevel = 1.0f;
     updateUnisonLayout (numVoices, params.unisonDetune, params.stereoSpread, params.midLayerMix);
+    applyOscillatorFrequencies (1.0);
 
     ladderLeft.reset();
     ladderRight.reset();
@@ -133,7 +138,8 @@ void Voice::updateUnisonLayout (int numVoices, float detune, float spread, float
     layoutDetune = detune;
     layoutSpread = spread;
 
-    const double baseHz = static_cast<double> (midiNoteToHz (midiNote < 0 ? 69 : midiNote));
+    noteHz = static_cast<double> (midiNoteToHz (midiNote < 0 ? 69 : midiNote));
+    frequenciesDirty = true;
     const float levelNorm = 1.0f / std::sqrt (static_cast<float> (numVoices));
 
     for (int i = 0; i < numVoices; ++i)
@@ -143,7 +149,7 @@ void Voice::updateUnisonLayout (int numVoices, float detune, float spread, float
                                        : 2.0f * static_cast<float> (i) / static_cast<float> (numVoices - 1) - 1.0f;
 
         const double cents = static_cast<double> (x * detune * maxDetuneCents);
-        oscillators[static_cast<size_t> (i)].setFrequency (baseHz * std::exp2 (cents / 1200.0));
+        unisonRatio[static_cast<size_t> (i)] = std::exp2 (cents / 1200.0);
 
         // Equal-power pan law normalised to unity at the centre (L == R == 1 when not spread).
         const float pan = x * spread;
@@ -157,8 +163,16 @@ void Voice::updateUnisonLayout (int numVoices, float detune, float spread, float
         unisonGainLeft[static_cast<size_t> (i)] = gl * levelNorm;
         unisonGainRight[static_cast<size_t> (i)] = gr * levelNorm;
     }
+}
 
-    midLayerOscillator.setFrequency (baseHz * 2.0);
+void Voice::applyOscillatorFrequencies (double pitchMultiplier) noexcept
+{
+    for (int i = 0; i < unisonCount; ++i)
+        oscillators[static_cast<size_t> (i)].setFrequency (noteHz * unisonRatio[static_cast<size_t> (i)] * pitchMultiplier);
+    midLayerOscillator.setFrequency (noteHz * 2.0 * pitchMultiplier);
+
+    appliedPitchMultiplier = pitchMultiplier;
+    frequenciesDirty = false;
 }
 
 void Voice::applyFilterParameters (FilterType filterType, float cutoffHz, float resonanceNorm) noexcept
@@ -191,7 +205,8 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
                           float filterEnvOctaves,
                           float unisonDetune,
                           float stereoSpread,
-                          float drive) noexcept
+                          float drive,
+                          const VoiceModulation& modulation) noexcept
 {
     if ((! active && stealTailSamplesRemaining <= 0) || numSamples <= 0)
         return;
@@ -200,9 +215,29 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
         osc.setWaveform (params.waveform);
 
     if (active)
+    {
         updateUnisonLayout (params.unisonVoices, unisonDetune, stereoSpread, params.midLayerMix);
+
+        // Pitch envelope + LFO -> pitch, applied once per sub-block. Oscillator phases stay
+        // continuous (only the increment changes), so the retuning is click-free.
+        const float pitchSemitones = modulation.pitchEnvSemitones * pitchEnvLevel
+                                   + modulation.lfoToPitchCents * modulation.lfoValue * 0.01f;
+        const double pitchMultiplier = juce::exactlyEqual (pitchSemitones, 0.0f)
+                                         ? 1.0
+                                         : std::exp2 (static_cast<double> (pitchSemitones) / 12.0);
+        if (frequenciesDirty || ! juce::exactlyEqual (pitchMultiplier, appliedPitchMultiplier))
+            applyOscillatorFrequencies (pitchMultiplier);
+
+        pitchEnvLevel *= juce::jlimit (0.0f, 1.0f, modulation.pitchEnvDecayFactor);
+        if (pitchEnvLevel < 1.0e-6f)
+            pitchEnvLevel = 0.0f;
+    }
     else
+    {
         updateAdsrParameters (params);
+    }
+
+    const float lfoFilterOctaves = modulation.lfoToFilterOct * modulation.lfoValue;
 
     const float velToFilter = juce::jlimit (0.0f, 1.0f, params.velocityToFilter);
     const float velScale = (1.0f - velToFilter) + velToFilter * velocity;
@@ -265,7 +300,7 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
                     envVal = s;
             }
 
-            const float modOctaves = filterEnvOctaves * envVal * velScale;
+            const float modOctaves = filterEnvOctaves * envVal * velScale + lfoFilterOctaves;
             const float modulatedCutoff = baseCutoffHz * std::exp2 (modOctaves);
             applyFilterParameters (params.filterType, modulatedCutoff, resonanceNorm);
 

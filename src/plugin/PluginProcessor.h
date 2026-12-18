@@ -109,6 +109,11 @@ private:
     std::atomic<float>* unisonDetuneParam { nullptr };
     std::atomic<float>* stereoSpreadParam { nullptr };
     std::atomic<float>* midLayerMixParam { nullptr };
+    std::atomic<float>* pitchEnvAmountParam { nullptr };
+    std::atomic<float>* pitchEnvDecayParam { nullptr };
+    std::atomic<float>* lfoRateParam { nullptr };
+    std::atomic<float>* lfoToPitchParam { nullptr };
+    std::atomic<float>* lfoToFilterParam { nullptr };
     std::atomic<float>* reverbLowCutParam { nullptr };
     std::atomic<float>* delayEnabledParam { nullptr };
     std::atomic<float>* delayDivisionParam { nullptr };

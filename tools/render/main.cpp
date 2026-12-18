@@ -67,6 +67,11 @@ void printUsage()
               << "  --detune <0..1>                  Unison detune (1 = outer voices +-50 cents)\n"
               << "  --spread <0..1>                  Unison stereo spread\n"
               << "  --mid-layer <0..1>               Square one octave up, for upper-mid bite\n"
+              << "  --pitch-env <0..24>              Pitch envelope: semitones above the note at note-on\n"
+              << "  --pitch-decay <5..150>           Pitch envelope decay time constant (ms)\n"
+              << "  --lfo-rate <0.2..15>             Sine LFO rate (Hz)\n"
+              << "  --lfo-pitch <0..50>              LFO -> pitch depth (cents)\n"
+              << "  --lfo-filter <0..1.5>            LFO -> filter cutoff depth (octaves)\n"
               << "  --reverb-low-cut <hz>            High-pass on the reverb return [20..1000]\n"
               << "  --delay <on|off>                 Tempo-synced stereo ping-pong delay\n"
               << "  --delay-div <1/8|3/16|1/4>       Delay time (3/16 = dotted 1/8)\n"
@@ -210,6 +215,16 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             opts.params.stereoSpread = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
         else if (arg == "--mid-layer")
             opts.params.midLayerMix = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--pitch-env")
+            opts.params.pitchEnvSemitones = juce::jlimit (0.0f, 24.0f, nextValue().getFloatValue());
+        else if (arg == "--pitch-decay")
+            opts.params.pitchEnvDecayMs = juce::jlimit (5.0f, 150.0f, nextValue().getFloatValue());
+        else if (arg == "--lfo-rate")
+            opts.params.lfoRateHz = juce::jlimit (0.2f, 15.0f, nextValue().getFloatValue());
+        else if (arg == "--lfo-pitch")
+            opts.params.lfoToPitchCents = juce::jlimit (0.0f, 50.0f, nextValue().getFloatValue());
+        else if (arg == "--lfo-filter")
+            opts.params.lfoToFilterOct = juce::jlimit (0.0f, 1.5f, nextValue().getFloatValue());
         else if (arg == "--reverb-low-cut")
             opts.params.reverbLowCutHz = juce::jlimit (20.0f, 1000.0f, nextValue().getFloatValue());
         else if (arg == "--delay")

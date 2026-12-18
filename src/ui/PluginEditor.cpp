@@ -72,7 +72,7 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     hardPluckButton.onClick = [this] { audioProcessor.applyPreset (3); };
     referencePluckButton.setTooltip ("Measured target (PROJECT.md 3.1): single saw pluck, dry");
     tranceSupersawButton.setTooltip ("Listening target (PROJECT.md 3.2): 7-voice supersaw, dotted-1/8 delay, reverb");
-    hardPluckButton.setTooltip ("Direct grinding pluck: 3-voice tight detune, post-filter drive, minimal room");
+    hardPluckButton.setTooltip ("Direct grinding pluck: 3-voice tight detune, post-filter drive, pitch drop + subtle LFO wobble, dry");
 
     configureSlider (cutoffSlider, cutoffLabel, "Cutoff");
     configureSlider (resonanceSlider, resonanceLabel, "Resonance");
@@ -101,6 +101,17 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     configureSlider (stereoSpreadSlider, stereoSpreadLabel, "Spread");
     configureSlider (midLayerSlider, midLayerLabel, "Mid Layer");
     midLayerSlider.setTooltip ("Square one octave up, for upper-mid bite");
+
+    configureSlider (pitchEnvAmountSlider, pitchEnvAmountLabel, "Pitch Env");
+    configureSlider (pitchEnvDecaySlider, pitchEnvDecayLabel, "Pitch Dec");
+    configureSlider (lfoRateSlider, lfoRateLabel, "LFO Rate");
+    configureSlider (lfoToPitchSlider, lfoToPitchLabel, "LFO Pitch");
+    configureSlider (lfoToFilterSlider, lfoToFilterLabel, "LFO Filter");
+    pitchEnvAmountSlider.setTooltip ("Semitones above the note at note-on, dropping onto it (plucked-string attack)");
+    pitchEnvDecaySlider.setTooltip ("Pitch envelope decay time constant (ms)");
+    lfoRateSlider.setTooltip ("Sine LFO rate (Hz), free-running, shared by all voices");
+    lfoToPitchSlider.setTooltip ("LFO -> oscillator pitch wobble (cents)");
+    lfoToFilterSlider.setTooltip ("LFO -> filter cutoff wobble (octaves)");
 
     configureLabel (delayEnabledLabel, "Delay");
     configureLabel (delayDivisionLabel, "Time");
@@ -217,6 +228,16 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
         apvts, "stereoSpread", stereoSpreadSlider);
     midLayerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "midLayerMix", midLayerSlider);
+    pitchEnvAmountAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "pitchEnvAmount", pitchEnvAmountSlider);
+    pitchEnvDecayAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "pitchEnvDecay", pitchEnvDecaySlider);
+    lfoRateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "lfoRate", lfoRateSlider);
+    lfoToPitchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "lfoToPitch", lfoToPitchSlider);
+    lfoToFilterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "lfoToFilter", lfoToFilterSlider);
     delayEnabledAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         apvts, "delayEnabled", delayEnabledButton);
     delayDivisionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
@@ -380,7 +401,7 @@ void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
     };
 
     static const char* const titles[kNumPanels] = { "OSCILLATOR", "FILTER", "FILTER ENVELOPE", "AMP ENVELOPE & OUTPUT",
-                                                    "REVERB", "DELAY", "SIDECHAIN", "TEMPO" };
+                                                    "MODULATION", "REVERB", "DELAY", "SIDECHAIN & TEMPO" };
     for (int i = 0; i < kNumPanels && ! showingPianoRoll; ++i)
     {
         const auto col = getPanelArea (i).toFloat();
@@ -420,7 +441,8 @@ juce::Rectangle<int> NominalGainAudioProcessorEditor::getContentArea() const
 
 juce::Rectangle<int> NominalGainAudioProcessorEditor::getPanelArea (int index) const
 {
-    // Two rows of four panels: sound sources on top (5 control rows), FX + tempo below (4 rows).
+    // Two rows of four panels: sound sources on top (up to 6 control rows),
+    // modulation + FX + sidechain/tempo below (up to 5 rows).
     const auto content = getContentArea();
     constexpr int gap = 12;
     const int colWidth = (content.getWidth() - (kNumColumns - 1) * gap) / kNumColumns;
@@ -535,26 +557,31 @@ void NominalGainAudioProcessorEditor::resized()
     placeRow (amp, ampReleaseLabel, ampReleaseSlider);
     placeRow (amp, outputGainLabel, outputGainSlider);
 
-    auto& rev = panels[4];
+    auto& mod = panels[4];
+    placeRow (mod, pitchEnvAmountLabel, pitchEnvAmountSlider);
+    placeRow (mod, pitchEnvDecayLabel, pitchEnvDecaySlider);
+    placeRow (mod, lfoRateLabel, lfoRateSlider);
+    placeRow (mod, lfoToPitchLabel, lfoToPitchSlider);
+    placeRow (mod, lfoToFilterLabel, lfoToFilterSlider);
+
+    auto& rev = panels[5];
     placeRow (rev, reverbEnabledLabel, reverbEnabledButton);
     placeRow (rev, reverbMixLabel, reverbMixSlider);
     placeRow (rev, reverbSizeLabel, reverbSizeSlider);
     placeRow (rev, reverbLowCutLabel, reverbLowCutSlider);
 
-    auto& delay = panels[5];
+    auto& delay = panels[6];
     placeRow (delay, delayEnabledLabel, delayEnabledButton);
     placeRow (delay, delayDivisionLabel, delayDivisionBox);
     placeRow (delay, delayFeedbackLabel, delayFeedbackSlider);
     placeRow (delay, delayMixLabel, delayMixSlider);
 
-    auto& sidechain = panels[6];
-    placeRow (sidechain, sidechainEnabledLabel, sidechainEnabledButton);
-    placeRow (sidechain, sidechainDepthLabel, sidechainDepthSlider);
-
-    auto& tempo = panels[7];
-    placeRow (tempo, tempoSourceLabel, tempoSourceBox);
-    placeRow (tempo, tempoLabel, tempoSlider);
-    tempoStatusLabel.setBounds (tempo.removeFromTop (28));
+    auto& sidechainTempo = panels[7];
+    placeRow (sidechainTempo, sidechainEnabledLabel, sidechainEnabledButton);
+    placeRow (sidechainTempo, sidechainDepthLabel, sidechainDepthSlider);
+    placeRow (sidechainTempo, tempoSourceLabel, tempoSourceBox);
+    placeRow (sidechainTempo, tempoLabel, tempoSlider);
+    tempoStatusLabel.setBounds (sidechainTempo.removeFromTop (24));
 }
 
 void NominalGainAudioProcessorEditor::updateTempoStatus()
@@ -869,6 +896,8 @@ std::vector<juce::Component*> NominalGainAudioProcessorEditor::getSynthViewCompo
              &reverbLowCutSlider, &reverbLowCutLabel,
              &unisonVoicesSlider, &unisonDetuneSlider, &stereoSpreadSlider, &midLayerSlider,
              &unisonVoicesLabel, &unisonDetuneLabel, &stereoSpreadLabel, &midLayerLabel,
+             &pitchEnvAmountSlider, &pitchEnvDecaySlider, &lfoRateSlider, &lfoToPitchSlider, &lfoToFilterSlider,
+             &pitchEnvAmountLabel, &pitchEnvDecayLabel, &lfoRateLabel, &lfoToPitchLabel, &lfoToFilterLabel,
              &delayEnabledButton, &delayDivisionBox, &delayFeedbackSlider, &delayMixSlider,
              &delayEnabledLabel, &delayDivisionLabel, &delayFeedbackLabel, &delayMixLabel,
              &sidechainEnabledButton, &sidechainDepthSlider, &sidechainEnabledLabel, &sidechainDepthLabel,

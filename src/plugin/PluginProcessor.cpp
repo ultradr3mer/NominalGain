@@ -31,6 +31,11 @@ NominalGainAudioProcessor::NominalGainAudioProcessor()
     unisonDetuneParam = apvts.getRawParameterValue ("unisonDetune");
     stereoSpreadParam = apvts.getRawParameterValue ("stereoSpread");
     midLayerMixParam = apvts.getRawParameterValue ("midLayerMix");
+    pitchEnvAmountParam = apvts.getRawParameterValue ("pitchEnvAmount");
+    pitchEnvDecayParam = apvts.getRawParameterValue ("pitchEnvDecay");
+    lfoRateParam = apvts.getRawParameterValue ("lfoRate");
+    lfoToPitchParam = apvts.getRawParameterValue ("lfoToPitch");
+    lfoToFilterParam = apvts.getRawParameterValue ("lfoToFilter");
     reverbLowCutParam = apvts.getRawParameterValue ("reverbLowCut");
     delayEnabledParam = apvts.getRawParameterValue ("delayEnabled");
     delayDivisionParam = apvts.getRawParameterValue ("delayDivision");
@@ -194,6 +199,42 @@ juce::AudioProcessorValueTreeState::ParameterLayout NominalGainAudioProcessor::c
         juce::NormalisableRange<float> (0.0f, 1.0f, 0.01f),
         defaults.midLayerMix));
 
+    // Modulation: pitch envelope (note-on pitch drop) and the shared sine LFO.
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "pitchEnvAmount", 1 },
+        "Pitch Env Amount",
+        juce::NormalisableRange<float> (0.0f, 24.0f, 0.1f, 0.5f),
+        defaults.pitchEnvSemitones,
+        juce::AudioParameterFloatAttributes().withLabel ("st")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "pitchEnvDecay", 1 },
+        "Pitch Env Decay",
+        juce::NormalisableRange<float> (5.0f, 150.0f, 0.5f, 0.5f),
+        defaults.pitchEnvDecayMs,
+        juce::AudioParameterFloatAttributes().withLabel ("ms")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "lfoRate", 1 },
+        "LFO Rate",
+        juce::NormalisableRange<float> (0.2f, 15.0f, 0.05f, 0.5f),
+        defaults.lfoRateHz,
+        juce::AudioParameterFloatAttributes().withLabel ("Hz")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "lfoToPitch", 1 },
+        "LFO to Pitch",
+        juce::NormalisableRange<float> (0.0f, 50.0f, 0.1f, 0.5f),
+        defaults.lfoToPitchCents,
+        juce::AudioParameterFloatAttributes().withLabel ("ct")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "lfoToFilter", 1 },
+        "LFO to Filter",
+        juce::NormalisableRange<float> (0.0f, 1.5f, 0.01f, 0.5f),
+        defaults.lfoToFilterOct,
+        juce::AudioParameterFloatAttributes().withLabel ("oct")));
+
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "reverbLowCut", 1 },
         "Reverb Low Cut",
@@ -302,6 +343,11 @@ void NominalGainAudioProcessor::applySynthParameters (const nominalgain::dsp::Sy
     setParamValue ("unisonDetune", preset.unisonDetune);
     setParamValue ("stereoSpread", preset.stereoSpread);
     setParamValue ("midLayerMix", preset.midLayerMix);
+    setParamValue ("pitchEnvAmount", preset.pitchEnvSemitones);
+    setParamValue ("pitchEnvDecay", preset.pitchEnvDecayMs);
+    setParamValue ("lfoRate", preset.lfoRateHz);
+    setParamValue ("lfoToPitch", preset.lfoToPitchCents);
+    setParamValue ("lfoToFilter", preset.lfoToFilterOct);
     setParamValue ("reverbLowCut", preset.reverbLowCutHz);
     setParamValue ("delayEnabled", preset.delayEnabled ? 1.0f : 0.0f);
     setParamValue ("delayDivision", static_cast<float> (static_cast<int> (preset.delayDivision)));
@@ -384,6 +430,11 @@ nominalgain::dsp::SynthParameters NominalGainAudioProcessor::readParametersFromA
     p.unisonDetune = unisonDetuneParam->load (std::memory_order_relaxed);
     p.stereoSpread = stereoSpreadParam->load (std::memory_order_relaxed);
     p.midLayerMix = midLayerMixParam->load (std::memory_order_relaxed);
+    p.pitchEnvSemitones = pitchEnvAmountParam->load (std::memory_order_relaxed);
+    p.pitchEnvDecayMs = pitchEnvDecayParam->load (std::memory_order_relaxed);
+    p.lfoRateHz = lfoRateParam->load (std::memory_order_relaxed);
+    p.lfoToPitchCents = lfoToPitchParam->load (std::memory_order_relaxed);
+    p.lfoToFilterOct = lfoToFilterParam->load (std::memory_order_relaxed);
     p.reverbLowCutHz = reverbLowCutParam->load (std::memory_order_relaxed);
     p.delayEnabled = delayEnabledParam->load (std::memory_order_relaxed) >= 0.5f;
     p.delayDivision = static_cast<nominalgain::dsp::DelayDivision> (

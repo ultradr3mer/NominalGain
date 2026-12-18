@@ -63,7 +63,7 @@ private:
     static constexpr int kKeyboardHeight = 104;
     static constexpr int kPlayerBarHeight = 48;
     static constexpr int kChordBarHeight = 44;
-    static constexpr int kSynthViewHeight = 710;
+    static constexpr int kSynthViewHeight = 732;
     static constexpr int kPianoRollViewHeight = 744;
     static constexpr float kChordVelocity = 0.85f;
 
@@ -94,6 +94,18 @@ private:
     juce::Label unisonDetuneLabel;
     juce::Label stereoSpreadLabel;
     juce::Label midLayerLabel;
+
+    // Modulation: pitch envelope + sine LFO
+    juce::Slider pitchEnvAmountSlider;
+    juce::Slider pitchEnvDecaySlider;
+    juce::Slider lfoRateSlider;
+    juce::Slider lfoToPitchSlider;
+    juce::Slider lfoToFilterSlider;
+    juce::Label pitchEnvAmountLabel;
+    juce::Label pitchEnvDecayLabel;
+    juce::Label lfoRateLabel;
+    juce::Label lfoToPitchLabel;
+    juce::Label lfoToFilterLabel;
 
     // Delay
     juce::ToggleButton delayEnabledButton { "On" };
@@ -213,6 +225,11 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> unisonDetuneAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> stereoSpreadAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> midLayerAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchEnvAmountAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchEnvDecayAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lfoRateAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lfoToPitchAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lfoToFilterAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> delayEnabledAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> delayDivisionAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> delayFeedbackAttachment;

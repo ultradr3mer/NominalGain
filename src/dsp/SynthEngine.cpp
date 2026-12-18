@@ -23,6 +23,12 @@ float targetLowCutHz (const SynthParameters& p) noexcept
     return juce::jlimit (20.0f, 1000.0f, p.reverbLowCutHz);
 }
 
+float clampPitchEnvSemitones (const SynthParameters& p) noexcept { return juce::jlimit (0.0f, 24.0f, p.pitchEnvSemitones); }
+float clampPitchEnvDecayMs (const SynthParameters& p) noexcept { return juce::jlimit (5.0f, 150.0f, p.pitchEnvDecayMs); }
+float clampLfoRateHz (const SynthParameters& p) noexcept { return juce::jlimit (0.2f, 15.0f, p.lfoRateHz); }
+float clampLfoToPitchCents (const SynthParameters& p) noexcept { return juce::jlimit (0.0f, 50.0f, p.lfoToPitchCents); }
+float clampLfoToFilterOct (const SynthParameters& p) noexcept { return juce::jlimit (0.0f, 1.5f, p.lfoToFilterOct); }
+
 float targetSidechainAmount (const SynthParameters& p) noexcept
 {
     return p.sidechainEnabled ? juce::jlimit (0.0f, 0.85f, p.sidechainDepth) : 0.0f;
@@ -56,6 +62,7 @@ void SynthEngine::prepare (double newSampleRate, int maxBlockSize)
     sidechainGainCoeff = static_cast<float> (1.0 - std::exp (-1.0 / (0.0015 * sampleRate)));
 
     for (auto* s : { &resonanceSmoother, &filterEnvAmountSmoother, &driveSmoother, &unisonDetuneSmoother, &stereoSpreadSmoother,
+                     &pitchEnvAmountSmoother, &lfoRateSmoother, &lfoToPitchSmoother, &lfoToFilterSmoother,
                      &reverbSendSmoother, &reverbMixSmoother, &dryDuckSmoother, &delaySendSmoother,
                      &delayMixSmoother, &delayFeedbackSmoother, &sidechainAmountSmoother, &outputGainSmoother })
         s->reset (sampleRate, kSmoothingTimeSeconds);
@@ -69,6 +76,10 @@ void SynthEngine::prepare (double newSampleRate, int maxBlockSize)
     driveSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 1.0f, parameters.drive));
     unisonDetuneSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 1.0f, parameters.unisonDetune));
     stereoSpreadSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 1.0f, parameters.stereoSpread));
+    pitchEnvAmountSmoother.setCurrentAndTargetValue (clampPitchEnvSemitones (parameters));
+    lfoRateSmoother.setCurrentAndTargetValue (clampLfoRateHz (parameters));
+    lfoToPitchSmoother.setCurrentAndTargetValue (clampLfoToPitchCents (parameters));
+    lfoToFilterSmoother.setCurrentAndTargetValue (clampLfoToFilterOct (parameters));
     reverbSendSmoother.setCurrentAndTargetValue (parameters.reverbEnabled ? 1.0f : 0.0f);
     reverbMixSmoother.setCurrentAndTargetValue (juce::jlimit (0.0f, 1.0f, parameters.reverbMix));
     dryDuckSmoother.setCurrentAndTargetValue (parameters.reverbEnabled ? juce::jlimit (0.0f, 1.0f, parameters.reverbMix) : 0.0f);
@@ -104,6 +115,7 @@ void SynthEngine::reset() noexcept
     beatPhase = 0.0;
     hasPendingBeatPosition = false;
     sidechainGain = 1.0f;
+    lfoPhase = 0.0;
 }
 
 double SynthEngine::computeDelaySamples (const SynthParameters& params) const noexcept
@@ -133,6 +145,10 @@ void SynthEngine::setParameters (const SynthParameters& newParameters) noexcept
     driveSmoother.setTargetValue (juce::jlimit (0.0f, 1.0f, parameters.drive));
     unisonDetuneSmoother.setTargetValue (juce::jlimit (0.0f, 1.0f, parameters.unisonDetune));
     stereoSpreadSmoother.setTargetValue (juce::jlimit (0.0f, 1.0f, parameters.stereoSpread));
+    pitchEnvAmountSmoother.setTargetValue (clampPitchEnvSemitones (parameters));
+    lfoRateSmoother.setTargetValue (clampLfoRateHz (parameters));
+    lfoToPitchSmoother.setTargetValue (clampLfoToPitchCents (parameters));
+    lfoToFilterSmoother.setTargetValue (clampLfoToFilterOct (parameters));
     reverbSendSmoother.setTargetValue (parameters.reverbEnabled ? 1.0f : 0.0f);
     reverbMixSmoother.setTargetValue (clampedMix);
     dryDuckSmoother.setTargetValue (parameters.reverbEnabled ? clampedMix : 0.0f);
@@ -186,6 +202,8 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
 
     buffer.clear();
 
+    const float pitchEnvDecayMs = clampPitchEnvDecayMs (parameters);
+
     auto midiIt = midiMessages.cbegin();
     const auto midiEnd = midiMessages.cend();
 
@@ -212,6 +230,22 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
             const float drive = driveSmoother.getNextValue();
             const float detune = unisonDetuneSmoother.getNextValue();
             const float spread = stereoSpreadSmoother.getNextValue();
+            const float lfoRate = lfoRateSmoother.getNextValue();
+
+            VoiceModulation modulation;
+            modulation.pitchEnvSemitones = pitchEnvAmountSmoother.getNextValue();
+            modulation.lfoToPitchCents = lfoToPitchSmoother.getNextValue();
+            modulation.lfoToFilterOct = lfoToFilterSmoother.getNextValue();
+            modulation.pitchEnvDecayFactor = static_cast<float> (
+                std::exp (-static_cast<double> (chunk) / (0.001 * static_cast<double> (pitchEnvDecayMs) * sampleRate)));
+
+            // Sine LFO: value at the sub-block's midpoint; the phase accumulates, so rate changes never jump.
+            const double lfoIncrement = static_cast<double> (lfoRate) * static_cast<double> (chunk) / sampleRate;
+            modulation.lfoValue = static_cast<float> (
+                std::sin (juce::MathConstants<double>::twoPi * (lfoPhase + 0.5 * lfoIncrement)));
+            lfoPhase += lfoIncrement;
+            lfoPhase -= std::floor (lfoPhase);
+
             if (chunk > 1)
             {
                 cutoffSmoother.skip (chunk - 1);
@@ -220,10 +254,14 @@ void SynthEngine::process (juce::AudioBuffer<float>& buffer, const juce::MidiBuf
                 driveSmoother.skip (chunk - 1);
                 unisonDetuneSmoother.skip (chunk - 1);
                 stereoSpreadSmoother.skip (chunk - 1);
+                pitchEnvAmountSmoother.skip (chunk - 1);
+                lfoRateSmoother.skip (chunk - 1);
+                lfoToPitchSmoother.skip (chunk - 1);
+                lfoToFilterSmoother.skip (chunk - 1);
             }
 
             for (auto& voice : voices)
-                voice.renderAndAdd (buffer, sampleCursor, chunk, parameters, cutoff, res, envOct, detune, spread, drive);
+                voice.renderAndAdd (buffer, sampleCursor, chunk, parameters, cutoff, res, envOct, detune, spread, drive, modulation);
 
             sampleCursor += chunk;
         }

@@ -13,6 +13,7 @@ namespace nominalgain::dsp
 
 /**
  * Polyphonic synthesizer engine: 8 stereo voices with voice stealing, followed by the FX bus
+ * (per-voice pitch envelope and one shared, free-running sine LFO for pitch / cutoff wobble)
  * tempo-synced ping-pong delay -> click-free stereo reverb (low-cut wet return) -> 4/4 sidechain ducking
  * -> output gain.
  * Pure DSP: zero GUI or plugin-host dependencies. No allocation after prepare().
@@ -89,12 +90,19 @@ private:
     float sidechainGain { 1.0f };      // one-pole smoothed gain (kills any phase-jump discontinuity)
     float sidechainGainCoeff { 0.01f };
 
+    // Free-running sine LFO shared by all voices (phase in cycles, [0, 1)).
+    double lfoPhase { 0.0 };
+
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> resonanceSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> filterEnvAmountSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> driveSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> unisonDetuneSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> stereoSpreadSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> pitchEnvAmountSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> lfoRateSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> lfoToPitchSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> lfoToFilterSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> reverbSendSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> reverbMixSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dryDuckSmoother;

@@ -56,6 +56,16 @@ struct SynthParameters
     float stereoSpread { 0.0f };        // [0, 1] -> outermost voices panned hard L/R
     float midLayerMix { 0.0f };         // [0, 1] square one octave up, for upper-mid bite
 
+    // Pitch envelope (per voice): starts +pitchEnvSemitones above the note at note-on and decays
+    // exponentially onto it (time constant pitchEnvDecayMs: ~37 % of the offset left after that time).
+    float pitchEnvSemitones { 0.0f };   // [0, 24] semitones; 0 = off
+    float pitchEnvDecayMs { 25.0f };    // [5, 150] ms
+
+    // Free-running sine LFO, shared by all voices ("Eiern"): wobbles oscillator pitch and/or filter cutoff.
+    float lfoRateHz { 5.5f };           // [0.2, 15] Hz
+    float lfoToPitchCents { 0.0f };     // [0, 50] cents peak; 0 = off
+    float lfoToFilterOct { 0.0f };      // [0, 1.5] octaves peak; 0 = off
+
     float filterAttackMs { 1.5f };
     float filterDecayMs { 165.0f };
     float filterSustain { 0.08f };
@@ -145,7 +155,8 @@ struct SynthParameters
         return p;
     }
 
-    /** Direct, grinding pluck: dry/narrow 3-voice tight detune, post-filter drive, sustained gate so note lengths read clearly. */
+    /** Direct, grinding pluck: dry/narrow 3-voice tight detune, post-filter drive, sustained gate so note lengths read clearly,
+        a short pitch drop at note-on and a subtle sine wobble on pitch and cutoff. */
     static constexpr SynthParameters hardPluck() noexcept
     {
         SynthParameters p;
@@ -160,6 +171,11 @@ struct SynthParameters
         p.unisonDetune = 0.10f;
         p.stereoSpread = 0.12f;
         p.midLayerMix = 0.0f;
+        p.pitchEnvSemitones = 2.5f;   // plucked-string "drop" onto the note
+        p.pitchEnvDecayMs = 20.0f;
+        p.lfoRateHz = 5.5f;           // subtle wobble on pitch and resonant cutoff
+        p.lfoToPitchCents = 8.0f;
+        p.lfoToFilterOct = 0.12f;
         p.filterAttackMs = 1.5f;
         p.filterDecayMs = 110.0f;
         p.filterSustain = 0.25f;
