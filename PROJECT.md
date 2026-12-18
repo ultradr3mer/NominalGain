@@ -172,7 +172,7 @@ Neither the coding agent nor its reviewers can hear audio. "Sounds good" can't b
 8. **Which DAW for plugin testing** on Linux: Reaper, Bitwig, Ardour or Carla? (Not installed yet as far as known.) The standalone build is enough for v1.
 9. **Velocity → filter:** should harder notes also open the filter more? Default: yes, with a modest amount.
 10. **Hardware MIDI keyboard:** does the developer have one to test with? If not, the computer keyboard + on-screen keys are the primary inputs.
-11. ~~Repository~~: decided. Local git repo, branch `main`, initialized 2026-11-29. No remote yet; **don't push or add a remote without asking.**
+11. ~~Repository~~: decided. Git repo, branch `main`, initialized 2026-11-29; now on GitHub (`origin` = `ultradr3mer/NominalGain`, plus `archive`). Work lands via feature branches and pull requests into `main`; **don't push or change remotes without asking.**
 12. **v1 scope vs. §3.2 Trance/Hands-Up architecture:** *(sound engine part decided in D15: supersaw, delay, low-cut reverb and sidechain exist, "Reference Pluck" stays the §3.1 sound, "Trance Supersaw" is the §3.2 sound. Still open: `i–♭VI–♭III–♭VII` pads and the tempo question.)* keep v1 minimal as written in §4 (single anti-aliased saw/square + LPF + Reverb only, Gm–F–Dm–E♭ chord pads, then add Supersaw, Tempo-Stereo-Delay, and Sidechain-Ducking in a post-v1 milestone), OR include Supersaw (5–7 voices + detune/spread), SVF/Biquad LPF, Tempo-Stereo-Delay, Sidechain-Ducking, and `i–bVI–bIII–bVII` pads directly in v1 (e.g. M2/M3)? Default per §1/§6.5: keep M0–M1 minimal vertical slice first, then decide before M2/M3.
 
 ## 10. Milestones

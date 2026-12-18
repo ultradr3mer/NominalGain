@@ -201,5 +201,5 @@ Several scripts assume this specific track (section times, 165 BPM, B♭4 notes)
 
 ## Not in this folder
 
-- No git remote. The repo is local only; ask before adding a remote or pushing.
+- The repo is on GitHub (`origin` = `ultradr3mer/NominalGain`, plus an `archive` remote). Changes go through feature branches and pull requests into `main`; ask before pushing.
 - The Python venv used for the analysis lived in a temporary folder and isn't part of the project. Recreate it from `requirements.txt`.
