@@ -13,6 +13,8 @@ const juce::Colour kTextPrimary    { 0xffe8ecf2 };
 const juce::Colour kTextSecondary  { 0xff9aa3b2 };
 } // namespace
 
+using nominalgain::plugin::PresetFile;
+
 NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAudioProcessor& proc)
     : AudioProcessorEditor (&proc),
       audioProcessor (proc),
@@ -33,13 +35,16 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     filterTypeLabel.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (filterTypeLabel);
 
-    for (auto* btn : { &referencePluckButton, &openSawButton, &tranceSupersawButton })
-    {
-        btn->setColour (juce::TextButton::buttonColourId, kPanelColour);
-        btn->setColour (juce::TextButton::textColourOffId, kTextPrimary);
-        btn->setWantsKeyboardFocus (false);
-        addAndMakeVisible (*btn);
-    }
+    configureComboBox (presetBox, {});
+    presetBox.setTooltip ("Factory presets, then your saved presets (" + PresetFile::getDefaultDirectory().getFullPathName() + ")");
+    presetBox.onChange = [this] { applySelectedPreset(); };
+    savePresetButton.setColour (juce::TextButton::buttonColourId, kPanelColour);
+    savePresetButton.setColour (juce::TextButton::textColourOffId, kTextPrimary);
+    savePresetButton.setWantsKeyboardFocus (false);
+    savePresetButton.setTooltip ("Save the current sound as a user preset");
+    savePresetButton.onClick = [this] { launchSavePresetDialog(); };
+    addAndMakeVisible (savePresetButton);
+    rebuildPresetMenu (audioProcessor.getCurrentProgram() + 1);
 
     // View toggle: Synth | Piano Roll
     for (auto* btn : { &synthViewButton, &pianoRollViewButton })
@@ -66,16 +71,12 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     };
     addChildComponent (*pianoRoll);
 
-    referencePluckButton.onClick = [this] { audioProcessor.applyPreset (0); };
-    openSawButton.onClick = [this] { audioProcessor.applyPreset (1); };
-    tranceSupersawButton.onClick = [this] { audioProcessor.applyPreset (2); };
-    referencePluckButton.setTooltip ("Measured target (PROJECT.md 3.1): single saw pluck, dry");
-    tranceSupersawButton.setTooltip ("Listening target (PROJECT.md 3.2): 7-voice supersaw, dotted-1/8 delay, reverb");
 
     configureSlider (cutoffSlider, cutoffLabel, "Cutoff");
     configureSlider (resonanceSlider, resonanceLabel, "Resonance");
     configureSlider (filterEnvAmountSlider, filterEnvAmountLabel, "Env Amt");
     configureSlider (velocityToFilterSlider, velocityToFilterLabel, "Vel->Flt");
+    configureSlider (driveSlider, driveLabel, "Drive");
 
     configureSlider (filterAttackSlider, filterAttackLabel, "Attack");
     configureSlider (filterDecaySlider, filterDecayLabel, "Decay");
@@ -98,6 +99,17 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     configureSlider (stereoSpreadSlider, stereoSpreadLabel, "Spread");
     configureSlider (midLayerSlider, midLayerLabel, "Mid Layer");
     midLayerSlider.setTooltip ("Square one octave up, for upper-mid bite");
+
+    configureSlider (pitchEnvAmountSlider, pitchEnvAmountLabel, "Pitch Env");
+    configureSlider (pitchEnvDecaySlider, pitchEnvDecayLabel, "Pitch Dec");
+    configureSlider (lfoRateSlider, lfoRateLabel, "LFO Rate");
+    configureSlider (lfoToPitchSlider, lfoToPitchLabel, "LFO Pitch");
+    configureSlider (lfoToFilterSlider, lfoToFilterLabel, "LFO Filter");
+    pitchEnvAmountSlider.setTooltip ("Semitones above the note at note-on, dropping onto it (plucked-string attack)");
+    pitchEnvDecaySlider.setTooltip ("Pitch envelope decay time constant (ms)");
+    lfoRateSlider.setTooltip ("Sine LFO rate (Hz), free-running, shared by all voices");
+    lfoToPitchSlider.setTooltip ("LFO -> oscillator pitch wobble (cents)");
+    lfoToFilterSlider.setTooltip ("LFO -> filter cutoff wobble (octaves)");
 
     configureLabel (delayEnabledLabel, "Delay");
     configureLabel (delayDivisionLabel, "Time");
@@ -178,6 +190,8 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
         apvts, "filterEnvAmount", filterEnvAmountSlider);
     velocityToFilterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "velocityToFilter", velocityToFilterSlider);
+    driveAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "drive", driveSlider);
     filterAttackAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "filterAttack", filterAttackSlider);
     filterDecayAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
@@ -212,6 +226,16 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
         apvts, "stereoSpread", stereoSpreadSlider);
     midLayerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "midLayerMix", midLayerSlider);
+    pitchEnvAmountAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "pitchEnvAmount", pitchEnvAmountSlider);
+    pitchEnvDecayAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "pitchEnvDecay", pitchEnvDecaySlider);
+    lfoRateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "lfoRate", lfoRateSlider);
+    lfoToPitchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "lfoToPitch", lfoToPitchSlider);
+    lfoToFilterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "lfoToFilter", lfoToFilterSlider);
     delayEnabledAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         apvts, "delayEnabled", delayEnabledButton);
     delayDivisionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
@@ -375,7 +399,7 @@ void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
     };
 
     static const char* const titles[kNumPanels] = { "OSCILLATOR", "FILTER", "FILTER ENVELOPE", "AMP ENVELOPE & OUTPUT",
-                                                    "REVERB", "DELAY", "SIDECHAIN", "TEMPO" };
+                                                    "MODULATION", "REVERB", "DELAY", "SIDECHAIN & TEMPO" };
     for (int i = 0; i < kNumPanels && ! showingPianoRoll; ++i)
     {
         const auto col = getPanelArea (i).toFloat();
@@ -415,7 +439,8 @@ juce::Rectangle<int> NominalGainAudioProcessorEditor::getContentArea() const
 
 juce::Rectangle<int> NominalGainAudioProcessorEditor::getPanelArea (int index) const
 {
-    // Two rows of four panels: sound sources on top (5 control rows), FX + tempo below (4 rows).
+    // Two rows of four panels: sound sources on top (up to 6 control rows),
+    // modulation + FX + sidechain/tempo below (up to 5 rows).
     const auto content = getContentArea();
     constexpr int gap = 12;
     const int colWidth = (content.getWidth() - (kNumColumns - 1) * gap) / kNumColumns;
@@ -444,9 +469,8 @@ juce::Rectangle<int> NominalGainAudioProcessorEditor::getChordBarArea() const
 
 void NominalGainAudioProcessorEditor::resized()
 {
-    referencePluckButton.setBounds (180, 10, 124, 26);
-    openSawButton.setBounds (310, 10, 84, 26);
-    tranceSupersawButton.setBounds (400, 10, 130, 26);
+    presetBox.setBounds (172, 10, 260, 26);
+    savePresetButton.setBounds (440, 10, 76, 26);
 
     const int toggleX = getWidth() - 240 - 16 - 176;
     synthViewButton.setBounds (toggleX, 10, 80, 26);
@@ -495,10 +519,10 @@ void NominalGainAudioProcessorEditor::resized()
 
     auto placeRow = [] (juce::Rectangle<int>& col, juce::Label& lbl, juce::Component& comp)
     {
-        auto row = col.removeFromTop (28);
+        auto row = col.removeFromTop (26);
         lbl.setBounds (row.removeFromLeft (66));
         comp.setBounds (row);
-        col.removeFromTop (8);
+        col.removeFromTop (6);
     };
 
     auto& osc = panels[0];
@@ -514,6 +538,7 @@ void NominalGainAudioProcessorEditor::resized()
     placeRow (filter, resonanceLabel, resonanceSlider);
     placeRow (filter, filterEnvAmountLabel, filterEnvAmountSlider);
     placeRow (filter, velocityToFilterLabel, velocityToFilterSlider);
+    placeRow (filter, driveLabel, driveSlider);
 
     auto& filterEnv = panels[2];
     placeRow (filterEnv, filterAttackLabel, filterAttackSlider);
@@ -528,26 +553,132 @@ void NominalGainAudioProcessorEditor::resized()
     placeRow (amp, ampReleaseLabel, ampReleaseSlider);
     placeRow (amp, outputGainLabel, outputGainSlider);
 
-    auto& rev = panels[4];
+    auto& mod = panels[4];
+    placeRow (mod, pitchEnvAmountLabel, pitchEnvAmountSlider);
+    placeRow (mod, pitchEnvDecayLabel, pitchEnvDecaySlider);
+    placeRow (mod, lfoRateLabel, lfoRateSlider);
+    placeRow (mod, lfoToPitchLabel, lfoToPitchSlider);
+    placeRow (mod, lfoToFilterLabel, lfoToFilterSlider);
+
+    auto& rev = panels[5];
     placeRow (rev, reverbEnabledLabel, reverbEnabledButton);
     placeRow (rev, reverbMixLabel, reverbMixSlider);
     placeRow (rev, reverbSizeLabel, reverbSizeSlider);
     placeRow (rev, reverbLowCutLabel, reverbLowCutSlider);
 
-    auto& delay = panels[5];
+    auto& delay = panels[6];
     placeRow (delay, delayEnabledLabel, delayEnabledButton);
     placeRow (delay, delayDivisionLabel, delayDivisionBox);
     placeRow (delay, delayFeedbackLabel, delayFeedbackSlider);
     placeRow (delay, delayMixLabel, delayMixSlider);
 
-    auto& sidechain = panels[6];
-    placeRow (sidechain, sidechainEnabledLabel, sidechainEnabledButton);
-    placeRow (sidechain, sidechainDepthLabel, sidechainDepthSlider);
+    auto& sidechainTempo = panels[7];
+    placeRow (sidechainTempo, sidechainEnabledLabel, sidechainEnabledButton);
+    placeRow (sidechainTempo, sidechainDepthLabel, sidechainDepthSlider);
+    placeRow (sidechainTempo, tempoSourceLabel, tempoSourceBox);
+    placeRow (sidechainTempo, tempoLabel, tempoSlider);
+    tempoStatusLabel.setBounds (sidechainTempo.removeFromTop (24));
+}
 
-    auto& tempo = panels[7];
-    placeRow (tempo, tempoSourceLabel, tempoSourceBox);
-    placeRow (tempo, tempoLabel, tempoSlider);
-    tempoStatusLabel.setBounds (tempo.removeFromTop (28));
+void NominalGainAudioProcessorEditor::rebuildPresetMenu (int idToSelect)
+{
+    presetBox.clear (juce::dontSendNotification);
+    presetBox.addSectionHeading ("Factory");
+    for (int i = 0; i < NominalGainAudioProcessor::kNumFactoryPresets; ++i)
+        presetBox.addItem (audioProcessor.getProgramName (i), i + 1);
+
+    userPresetFiles = PresetFile::listPresets (PresetFile::getDefaultDirectory());
+    if (! userPresetFiles.isEmpty())
+    {
+        presetBox.addSeparator();
+        presetBox.addSectionHeading ("User");
+        for (int i = 0; i < userPresetFiles.size(); ++i)
+            presetBox.addItem (userPresetFiles.getReference (i).getFileNameWithoutExtension(), kUserPresetIdBase + i);
+    }
+
+    presetBox.setSelectedId (idToSelect, juce::dontSendNotification);
+}
+
+void NominalGainAudioProcessorEditor::applySelectedPreset()
+{
+    const int id = presetBox.getSelectedId();
+    if (id >= 1 && id <= NominalGainAudioProcessor::kNumFactoryPresets)
+    {
+        audioProcessor.applyPreset (id - 1);
+        return;
+    }
+
+    const int userIndex = id - kUserPresetIdBase;
+    if (userIndex < 0 || userIndex >= userPresetFiles.size())
+        return;
+
+    juce::String error;
+    const auto& file = userPresetFiles.getReference (userIndex);
+    if (const auto preset = PresetFile::load (file, &error))
+        audioProcessor.applySynthParameters (preset->params);
+    else
+        midiFileLabel.setText ("Preset not loaded: " + error, juce::dontSendNotification);
+}
+
+void NominalGainAudioProcessorEditor::launchSavePresetDialog()
+{
+    const int userIndex = presetBox.getSelectedId() - kUserPresetIdBase;
+    const auto suggestion = (userIndex >= 0 && userIndex < userPresetFiles.size()) ? presetBox.getText()
+                                                                                    : juce::String ("My Preset");
+
+    savePresetWindow = std::make_unique<juce::AlertWindow> ("Save preset",
+                                                            "Name for the current sound:",
+                                                            juce::MessageBoxIconType::NoIcon,
+                                                            this);
+    savePresetWindow->addTextEditor ("name", suggestion);
+    savePresetWindow->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    savePresetWindow->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<NominalGainAudioProcessorEditor> safeThis (this);
+    savePresetWindow->enterModalState (true, juce::ModalCallbackFunction::create ([safeThis] (int result)
+    {
+        if (safeThis == nullptr || safeThis->savePresetWindow == nullptr)
+            return;
+        const auto name = safeThis->savePresetWindow->getTextEditorContents ("name").trim();
+        safeThis->savePresetWindow.reset();
+        if (result == 1 && name.isNotEmpty())
+            safeThis->saveUserPreset (name, false);
+    }), false);
+}
+
+void NominalGainAudioProcessorEditor::saveUserPreset (const juce::String& name, bool allowOverwrite)
+{
+    const auto file = PresetFile::fileForName (PresetFile::getDefaultDirectory(), name);
+    if (file.existsAsFile() && ! allowOverwrite)
+    {
+        juce::Component::SafePointer<NominalGainAudioProcessorEditor> safeThis (this);
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                          .withTitle ("Replace preset?")
+                                          .withMessage ("A preset named \"" + file.getFileNameWithoutExtension()
+                                                        + "\" already exists. Replace it?")
+                                          .withButton ("Replace")
+                                          .withButton ("Cancel")
+                                          .withAssociatedComponent (this),
+                                      [safeThis, name] (int result)
+                                      {
+                                          if (safeThis != nullptr && result == 1)
+                                              safeThis->saveUserPreset (name, true);
+                                      });
+        return;
+    }
+
+    juce::String error;
+    if (! PresetFile::save (file, name, audioProcessor.getParametersSnapshot(), &error))
+    {
+        midiFileLabel.setText ("Preset not saved: " + error, juce::dontSendNotification);
+        return;
+    }
+
+    rebuildPresetMenu (0);
+    const int index = userPresetFiles.indexOf (file);
+    presetBox.setSelectedId (index >= 0 ? kUserPresetIdBase + index : 0, juce::dontSendNotification);
+    midiFileLabel.setText ("Saved preset " + file.getFileName(), juce::dontSendNotification);
 }
 
 void NominalGainAudioProcessorEditor::updateTempoStatus()
@@ -854,7 +985,7 @@ void NominalGainAudioProcessorEditor::setPadHeld (size_t padIndex, bool isDown, 
 std::vector<juce::Component*> NominalGainAudioProcessorEditor::getSynthViewComponents()
 {
     return { &waveformBox, &filterTypeBox, &waveformLabel, &filterTypeLabel,
-             &cutoffSlider, &resonanceSlider, &filterEnvAmountSlider, &velocityToFilterSlider,
+             &cutoffSlider, &resonanceSlider, &filterEnvAmountSlider, &velocityToFilterSlider, &driveSlider,
              &filterAttackSlider, &filterDecaySlider, &filterSustainSlider, &filterReleaseSlider,
              &ampAttackSlider, &ampDecaySlider, &ampSustainSlider, &ampReleaseSlider, &outputGainSlider,
              &reverbEnabledButton, &reverbMixSlider, &reverbSizeSlider,
@@ -862,11 +993,13 @@ std::vector<juce::Component*> NominalGainAudioProcessorEditor::getSynthViewCompo
              &reverbLowCutSlider, &reverbLowCutLabel,
              &unisonVoicesSlider, &unisonDetuneSlider, &stereoSpreadSlider, &midLayerSlider,
              &unisonVoicesLabel, &unisonDetuneLabel, &stereoSpreadLabel, &midLayerLabel,
+             &pitchEnvAmountSlider, &pitchEnvDecaySlider, &lfoRateSlider, &lfoToPitchSlider, &lfoToFilterSlider,
+             &pitchEnvAmountLabel, &pitchEnvDecayLabel, &lfoRateLabel, &lfoToPitchLabel, &lfoToFilterLabel,
              &delayEnabledButton, &delayDivisionBox, &delayFeedbackSlider, &delayMixSlider,
              &delayEnabledLabel, &delayDivisionLabel, &delayFeedbackLabel, &delayMixLabel,
              &sidechainEnabledButton, &sidechainDepthSlider, &sidechainEnabledLabel, &sidechainDepthLabel,
              &tempoSourceBox, &tempoSlider, &tempoSourceLabel, &tempoLabel, &tempoStatusLabel,
-             &cutoffLabel, &resonanceLabel, &filterEnvAmountLabel, &velocityToFilterLabel,
+             &cutoffLabel, &resonanceLabel, &filterEnvAmountLabel, &velocityToFilterLabel, &driveLabel,
              &filterAttackLabel, &filterDecayLabel, &filterSustainLabel, &filterReleaseLabel,
              &ampAttackLabel, &ampDecayLabel, &ampSustainLabel, &ampReleaseLabel, &outputGainLabel };
 }

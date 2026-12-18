@@ -168,6 +168,36 @@ float maxSampleDelta (const juce::AudioBuffer<float>& buffer, double startSec, d
     return maxDelta;
 }
 
+/** Mean frequency from rising zero crossings (linearly interpolated) in [startSample, endSample). */
+double measureZeroCrossingHz (const float* data, int startSample, int endSample, double sampleRate)
+{
+    double firstCrossing = -1.0, lastCrossing = -1.0;
+    int crossings = 0;
+    for (int i = std::max (1, startSample); i < endSample; ++i)
+    {
+        const float a = data[i - 1];
+        const float b = data[i];
+        if (a < 0.0f && b >= 0.0f)
+        {
+            const double t = static_cast<double> (i - 1) + static_cast<double> (a / (a - b));
+            if (crossings == 0)
+                firstCrossing = t;
+            lastCrossing = t;
+            ++crossings;
+        }
+    }
+    return crossings >= 2 ? (crossings - 1) * sampleRate / (lastCrossing - firstCrossing) : 0.0;
+}
+
+bool allFinite (const juce::AudioBuffer<float>& buffer)
+{
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+            if (! std::isfinite (buffer.getSample (ch, i)))
+                return false;
+    return true;
+}
+
 class SynthEngineTests final : public juce::UnitTest
 {
 public:
@@ -189,6 +219,13 @@ public:
         testStereoDelayEchoTiming();
         testDelayToggleOffLetsTailRingOut();
         testSidechainDucksOnTheBeat();
+        testDriveAndHardPluckPreset();
+        testDriveLeavesZeroContinuously();
+        testWideDriveLeadPresetSanity();
+        testPitchEnvelopeDropsOntoNote();
+        testModulationOffIsBitIdentical();
+        testLfoWobblesPitchSmoothly();
+        testLfoWobblesFilterSmoothlyAndSafely();
     }
 
 private:
@@ -746,6 +783,238 @@ private:
             havePrevious = true;
         }
         expect (maxGainStep < 0.02f, "Sidechain gain jumps by " + juce::String (maxGainStep) + " per sample");
+    }
+
+    void testDriveAndHardPluckPreset()
+    {
+        beginTest ("Drive adds upper-harmonic grit; Hard Pluck preset stays finite and <= 0 dBFS");
+
+        constexpr double sr = 48000.0;
+        auto clean = nominalgain::dsp::SynthParameters::openSaw();
+        clean.cutoffHz = 2500.0f;
+        clean.drive = 0.0f;
+
+        auto driven = clean;
+        driven.drive = 0.7f;
+
+        const auto cleanBuf = renderSingleNote (sr, 69, 0.9f, 0.5, 0.6, clean);
+        const auto drivenBuf = renderSingleNote (sr, 69, 0.9f, 0.5, 0.6, driven);
+
+        const double cleanCentroid = measureHarmonicCentroidHz (cleanBuf.getReadPointer (0), 4800, 12000, 440.0, 16, sr);
+        const double drivenCentroid = measureHarmonicCentroidHz (drivenBuf.getReadPointer (0), 4800, 12000, 440.0, 16, sr);
+        expect (drivenCentroid > cleanCentroid + 150.0,
+                "Drive should push harmonic centroid higher: clean=" + juce::String (cleanCentroid, 1)
+                + " Hz, driven=" + juce::String (drivenCentroid, 1) + " Hz");
+
+        const auto hard = nominalgain::dsp::SynthParameters::hardPluck();
+        float peak = 0.0f;
+        for (const int note : { 62, 67, 69, 70 })
+        {
+            const auto b = renderSingleNote (sr, note, 0.92f, 0.25, 0.5, hard);
+            for (int ch = 0; ch < b.getNumChannels(); ++ch)
+            {
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                {
+                    const float s = b.getSample (ch, i);
+                    expect (std::isfinite (s));
+                    peak = std::max (peak, std::abs (s));
+                }
+            }
+        }
+        expect (peak > 0.02f && peak <= 1.0f, "Hard Pluck peak out of range: " + juce::String (peak));
+    }
+
+    void testWideDriveLeadPresetSanity()
+    {
+        beginTest ("Wide Drive Lead: full drive, 4 voices, reverb: finite, wide, <= 0 dBFS even for a loud chord");
+
+        constexpr double sr = 48000.0;
+        const auto params = nominalgain::dsp::SynthParameters::wideDriveLead();
+        nominalgain::dsp::SynthEngine engine;
+        engine.setParameters (params);
+        engine.prepare (sr, 256);
+
+        juce::AudioBuffer<float> block (2, 256);
+        juce::MidiBuffer midi;
+        float peak = 0.0f;
+        double sideEnergy = 0.0;
+        bool finite = true;
+        for (int pos = 0; pos < static_cast<int> (2.0 * sr); pos += 256)
+        {
+            midi.clear();
+            if (pos == 0)
+                for (const int note : { 67, 70, 74 })
+                    midi.addEvent (juce::MidiMessage::noteOn (1, note, 1.0f), 0);
+            if (pos == static_cast<int> (0.75 * sr) / 256 * 256)
+                for (const int note : { 67, 70, 74 })
+                    midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+            engine.process (block, midi);
+            for (int i = 0; i < 256; ++i)
+            {
+                const float l = block.getSample (0, i);
+                const float r = block.getSample (1, i);
+                finite = finite && std::isfinite (l) && std::isfinite (r);
+                peak = std::max ({ peak, std::abs (l), std::abs (r) });
+                sideEnergy += static_cast<double> (l - r) * (l - r);
+            }
+        }
+        expect (finite);
+        expect (peak > 0.05f && peak <= 1.0f, "Wide Drive Lead peak out of range: " + juce::String (peak));
+        expect (sideEnergy > 1.0, "Spread 0.64 should give a wide (L != R) image");
+    }
+
+    void testDriveLeavesZeroContinuously()
+    {
+        beginTest ("Drive just above 0 keeps the level of Drive 0 (no jump when the smoother leaves 0)");
+
+        constexpr double sr = 48000.0;
+        auto clean = nominalgain::dsp::SynthParameters::openSaw();
+        clean.cutoffHz = 2500.0f;
+        auto tiny = clean;
+        tiny.drive = 0.002f;
+
+        const double rmsClean = windowRms (renderSingleNote (sr, 69, 0.9f, 0.5, 0.5, clean), 0.05, 0.45, sr);
+        const double rmsTiny = windowRms (renderSingleNote (sr, 69, 0.9f, 0.5, 0.5, tiny), 0.05, 0.45, sr);
+        expect (std::abs (rmsTiny / rmsClean - 1.0) < 0.02,
+                "RMS ratio drive 0.002 / drive 0 = " + juce::String (rmsTiny / rmsClean, 4));
+    }
+
+    void testPitchEnvelopeDropsOntoNote()
+    {
+        beginTest ("Pitch envelope: 0-15 ms is higher than the steady state after 80 ms, which is on pitch");
+
+        constexpr double sr = 48000.0;
+        auto params = nominalgain::dsp::SynthParameters::openSaw();
+        params.pitchEnvSemitones = 4.0f;
+        params.pitchEnvDecayMs = 20.0f;
+
+        const auto buf = renderSingleNote (sr, 69, 0.9f, 0.4, 0.4, params);
+        expect (allFinite (buf));
+        const auto* data = buf.getReadPointer (0);
+        const double early = measureZeroCrossingHz (data, 0, static_cast<int> (0.015 * sr), sr);
+        const double late = measureZeroCrossingHz (data, static_cast<int> (0.08 * sr), static_cast<int> (0.35 * sr), sr);
+
+        expect (early > late * std::exp2 (1.0 / 12.0),
+                "Early " + juce::String (early, 1) + " Hz should be > 1 semitone above late " + juce::String (late, 1) + " Hz");
+        expect (std::abs (late - 440.0) < 1.5, "Steady state should be A4, got " + juce::String (late, 2) + " Hz");
+        expect (maxSampleDelta (buf, 0.001, 0.35, sr) < 2.5f, "Pitch drop must not click");
+
+        // Control: with no pitch envelope the early window is already on pitch.
+        params.pitchEnvSemitones = 0.0f;
+        const auto flat = renderSingleNote (sr, 69, 0.9f, 0.4, 0.4, params);
+        const double flatEarly = measureZeroCrossingHz (flat.getReadPointer (0), 0, static_cast<int> (0.015 * sr), sr);
+        expect (std::abs (flatEarly - 440.0) < 3.0, "Without pitch env early = " + juce::String (flatEarly, 2) + " Hz");
+    }
+
+    void testModulationOffIsBitIdentical()
+    {
+        beginTest ("Zero pitch-env / LFO depth renders bit-identically, whatever the rate and decay");
+
+        constexpr double sr = 48000.0;
+        for (const auto& base : { nominalgain::dsp::SynthParameters::referencePluck(),
+                                  nominalgain::dsp::SynthParameters::tranceSupersaw() })
+        {
+            auto varied = base;
+            varied.lfoRateHz = 12.0f;
+            varied.pitchEnvDecayMs = 100.0f;
+            const auto a = renderSingleNote (sr, 67, 0.85f, 0.3, 0.6, base);
+            const auto b = renderSingleNote (sr, 67, 0.85f, 0.3, 0.6, varied);
+            bool identical = true;
+            for (int ch = 0; ch < 2 && identical; ++ch)
+                for (int i = 0; i < a.getNumSamples() && identical; ++i)
+                    identical = juce::exactlyEqual (a.getSample (ch, i), b.getSample (ch, i));
+            expect (identical);
+        }
+    }
+
+    void testLfoWobblesPitchSmoothly()
+    {
+        beginTest ("Sine LFO -> pitch: frequency wobbles around A4 smoothly, no clicks, no NaN/Inf");
+
+        constexpr double sr = 48000.0;
+        auto params = nominalgain::dsp::SynthParameters::openSaw();
+        params.lfoRateHz = 5.0f;
+        params.lfoToPitchCents = 50.0f;
+
+        const auto staticBuf = renderSingleNote (sr, 69, 0.9f, 1.2, 1.2, nominalgain::dsp::SynthParameters::openSaw());
+        const auto buf = renderSingleNote (sr, 69, 0.9f, 1.2, 1.2, params);
+        expect (allFinite (buf));
+
+        const auto* data = buf.getReadPointer (0);
+        const int window = static_cast<int> (0.01 * sr);
+        double minHz = 1.0e9, maxHz = 0.0, maxStep = 0.0, prevHz = 0.0, sumHz = 0.0;
+        int count = 0;
+        for (int start = static_cast<int> (0.1 * sr); start + window <= static_cast<int> (1.1 * sr); start += window)
+        {
+            const double hz = measureZeroCrossingHz (data, start, start + window, sr);
+            minHz = std::min (minHz, hz);
+            maxHz = std::max (maxHz, hz);
+            if (count > 0)
+                maxStep = std::max (maxStep, std::abs (hz - prevHz));
+            prevHz = hz;
+            sumHz += hz;
+            ++count;
+        }
+
+        // +-50 cents around 440 Hz = 427.4 .. 452.9 Hz.
+        expect (maxHz - minHz > 20.0 && maxHz - minHz < 30.0,
+                "Pitch wobble range " + juce::String (minHz, 1) + " .. " + juce::String (maxHz, 1) + " Hz");
+        expect (std::abs (sumHz / count - 440.0) < 2.0, "Wobble should centre on 440 Hz");
+        expect (maxStep < 6.0, "LFO pitch should move smoothly; max 10 ms step " + juce::String (maxStep, 2) + " Hz");
+        expect (maxSampleDelta (buf, 0.01, 1.1, sr) <= maxSampleDelta (staticBuf, 0.01, 1.1, sr) * 1.05f + 1.0e-3f,
+                "LFO pitch must not add clicks");
+    }
+
+    void testLfoWobblesFilterSmoothlyAndSafely()
+    {
+        beginTest ("Sine LFO -> filter: cutoff wobble changes the level smoothly; extreme cutoff stays finite");
+
+        constexpr double sr = 48000.0;
+        auto base = nominalgain::dsp::SynthParameters::openSaw();
+        base.cutoffHz = 800.0f;
+        base.resonance = 0.3f;
+        base.filterEnvOctaves = 0.0f;
+        auto wobble = base;
+        wobble.lfoRateHz = 4.0f;
+        wobble.lfoToFilterOct = 1.5f;
+        auto brightest = base;
+        brightest.cutoffHz = 800.0f * std::exp2 (1.5f);
+
+        const auto buf = renderSingleNote (sr, 57, 0.9f, 1.2, 1.2, wobble);
+        const auto bright = renderSingleNote (sr, 57, 0.9f, 1.2, 1.2, brightest);
+        expect (allFinite (buf));
+
+        double minRms = 1.0e9, maxRms = 0.0;
+        for (double t = 0.1; t + 0.025 <= 1.1; t += 0.025)
+        {
+            const double r = windowRms (buf, t, t + 0.025, sr);
+            minRms = std::min (minRms, r);
+            maxRms = std::max (maxRms, r);
+        }
+        expect (maxRms / minRms > 1.2, "Filter wobble should modulate the level: min "
+                                           + juce::String (minRms, 4) + ", max " + juce::String (maxRms, 4));
+        expect (maxSampleDelta (buf, 0.01, 1.1, sr) <= maxSampleDelta (bright, 0.01, 1.1, sr) * 1.1f + 1.0e-3f,
+                "LFO filter must not add clicks");
+
+        // Wide-open filter + full envelope + full LFO: cutoff must clamp below Nyquist at every rate.
+        for (const double rate : { 44100.0, 96000.0 })
+        {
+            auto extreme = nominalgain::dsp::SynthParameters::openSaw();
+            extreme.cutoffHz = 20000.0f;
+            extreme.filterEnvOctaves = 6.0f;
+            extreme.resonance = 0.95f;
+            extreme.lfoRateHz = 15.0f;
+            extreme.lfoToFilterOct = 1.5f;
+            extreme.lfoToPitchCents = 50.0f;
+            extreme.pitchEnvSemitones = 24.0f;
+            extreme.pitchEnvDecayMs = 5.0f;
+            for (const auto type : { nominalgain::dsp::FilterType::ladder, nominalgain::dsp::FilterType::svf })
+            {
+                extreme.filterType = type;
+                const auto b = renderSingleNote (rate, 96, 1.0f, 0.3, 0.5, extreme);
+                expect (allFinite (b), "Extreme modulation produced NaN/Inf at " + juce::String (rate) + " Hz");
+            }
+        }
     }
 };
 

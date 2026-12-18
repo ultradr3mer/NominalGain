@@ -39,8 +39,8 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    /** Factory presets: 0 = Reference Pluck, 1 = Open Saw, 2 = Trance Supersaw. */
-    static constexpr int kNumFactoryPresets = 3;
+    /** Factory presets: 0 = Reference Pluck, 1 = Open Saw, 2 = Trance Supersaw, 3 = Hard Pluck, 4 = Wide Drive Lead. */
+    static constexpr int kNumFactoryPresets = 5;
     static nominalgain::dsp::SynthParameters getFactoryPreset (int index) noexcept;
     void applyPreset (int index);
     void applySynthParameters (const nominalgain::dsp::SynthParameters& params);
@@ -92,6 +92,7 @@ private:
     std::atomic<float>* resonanceParam { nullptr };
     std::atomic<float>* filterEnvAmountParam { nullptr };
     std::atomic<float>* velocityToFilterParam { nullptr };
+    std::atomic<float>* driveParam { nullptr };
     std::atomic<float>* filterAttackParam { nullptr };
     std::atomic<float>* filterDecayParam { nullptr };
     std::atomic<float>* filterSustainParam { nullptr };
@@ -108,6 +109,11 @@ private:
     std::atomic<float>* unisonDetuneParam { nullptr };
     std::atomic<float>* stereoSpreadParam { nullptr };
     std::atomic<float>* midLayerMixParam { nullptr };
+    std::atomic<float>* pitchEnvAmountParam { nullptr };
+    std::atomic<float>* pitchEnvDecayParam { nullptr };
+    std::atomic<float>* lfoRateParam { nullptr };
+    std::atomic<float>* lfoToPitchParam { nullptr };
+    std::atomic<float>* lfoToFilterParam { nullptr };
     std::atomic<float>* reverbLowCutParam { nullptr };
     std::atomic<float>* delayEnabledParam { nullptr };
     std::atomic<float>* delayDivisionParam { nullptr };

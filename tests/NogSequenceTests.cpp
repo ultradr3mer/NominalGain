@@ -40,6 +40,7 @@ public:
         testJsonRoundTrip();
         testJsonWithoutPatchAndSanitising();
         testFxAndUnisonKeysRoundTrip();
+        testModulationKeysRoundTrip();
         testBeatToSecondsTiming();
         testRetriggerOrdering();
         testOverlapAndLoopClipping();
@@ -169,6 +170,7 @@ private:
         patch.delayMix = 0.31f;
         patch.sidechainEnabled = true;
         patch.sidechainDepth = 0.7f;
+        patch.drive = 0.58f;
 
         const auto json = NogSequence::synthParametersToVar (patch);
         expectEquals (json["delayDivision"].toString(), juce::String ("1/4"));
@@ -187,6 +189,7 @@ private:
         expectWithinAbsoluteError (p.delayMix, 0.31f, 1.0e-5f);
         expect (p.sidechainEnabled);
         expectWithinAbsoluteError (p.sidechainDepth, 0.7f, 1.0e-5f);
+        expectWithinAbsoluteError (p.drive, 0.58f, 1.0e-5f);
 
         // A patch written before these keys existed loads as the plain dry single saw.
         const auto old = NogSequence::synthParametersFromVar (juce::JSON::parse (
@@ -208,6 +211,47 @@ private:
         expect (wild.delayDivision == nominalgain::dsp::DelayDivision::dottedEighth);
         const auto numeric = NogSequence::synthParametersFromVar (juce::JSON::parse (R"({ "delayDivision": 0 })"));
         expect (numeric.delayDivision == nominalgain::dsp::DelayDivision::eighth);
+    }
+
+    void testModulationKeysRoundTrip()
+    {
+        beginTest (".nog synthParameters round-trip pitch envelope + LFO keys; old files keep them off; values clamp");
+
+        auto patch = SynthParameters::hardPluck();
+        patch.pitchEnvSemitones = 3.7f;
+        patch.pitchEnvDecayMs = 42.5f;
+        patch.lfoRateHz = 6.25f;
+        patch.lfoToPitchCents = 11.5f;
+        patch.lfoToFilterOct = 0.33f;
+
+        const auto json = NogSequence::synthParametersToVar (patch);
+        for (const auto* key : { "pitchEnvAmount", "pitchEnvDecay", "lfoRate", "lfoToPitch", "lfoToFilter" })
+            expect (json.hasProperty (key), juce::String ("missing key ") + key);
+
+        const auto p = NogSequence::synthParametersFromVar (juce::JSON::parse (juce::JSON::toString (json)));
+        expectWithinAbsoluteError (p.pitchEnvSemitones, 3.7f, 1.0e-5f);
+        expectWithinAbsoluteError (p.pitchEnvDecayMs, 42.5f, 1.0e-4f);
+        expectWithinAbsoluteError (p.lfoRateHz, 6.25f, 1.0e-5f);
+        expectWithinAbsoluteError (p.lfoToPitchCents, 11.5f, 1.0e-4f);
+        expectWithinAbsoluteError (p.lfoToFilterOct, 0.33f, 1.0e-5f);
+
+        // Older files (no modulation keys) load with both modulations off.
+        const auto old = NogSequence::synthParametersFromVar (juce::JSON::parse (
+            R"({ "waveform": "saw", "cutoff": 1500.0, "drive": 0.55 })"));
+        const auto defaults = SynthParameters::referencePluck();
+        expectWithinAbsoluteError (old.pitchEnvSemitones, 0.0f, 1.0e-9f);
+        expectWithinAbsoluteError (old.lfoToPitchCents, 0.0f, 1.0e-9f);
+        expectWithinAbsoluteError (old.lfoToFilterOct, 0.0f, 1.0e-9f);
+        expectWithinAbsoluteError (old.pitchEnvDecayMs, defaults.pitchEnvDecayMs, 1.0e-6f);
+        expectWithinAbsoluteError (old.lfoRateHz, defaults.lfoRateHz, 1.0e-6f);
+
+        const auto wild = NogSequence::synthParametersFromVar (juce::JSON::parse (
+            R"({ "pitchEnvAmount": 99, "pitchEnvDecay": 1, "lfoRate": 100, "lfoToPitch": -5, "lfoToFilter": 9 })"));
+        expectWithinAbsoluteError (wild.pitchEnvSemitones, 24.0f, 1.0e-6f);
+        expectWithinAbsoluteError (wild.pitchEnvDecayMs, 5.0f, 1.0e-6f);
+        expectWithinAbsoluteError (wild.lfoRateHz, 15.0f, 1.0e-6f);
+        expectWithinAbsoluteError (wild.lfoToPitchCents, 0.0f, 1.0e-6f);
+        expectWithinAbsoluteError (wild.lfoToFilterOct, 1.5f, 1.0e-6f);
     }
 
     void testBeatToSecondsTiming()

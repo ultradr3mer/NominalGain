@@ -11,10 +11,21 @@
 namespace nominalgain::dsp
 {
 
+/** Per-sub-block modulation the engine hands to every voice (no allocation, plain values). */
+struct VoiceModulation
+{
+    float lfoValue { 0.0f };             // shared sine LFO, [-1, 1], for this sub-block
+    float lfoToPitchCents { 0.0f };      // peak pitch wobble in cents
+    float lfoToFilterOct { 0.0f };       // peak cutoff wobble in octaves
+    float pitchEnvSemitones { 0.0f };    // pitch-envelope depth at its start value (1.0)
+    float pitchEnvDecayFactor { 1.0f };  // multiplier for the pitch-envelope level after this sub-block
+};
+
 /**
  * Single polyphonic synth voice, rendered in stereo:
  * unison stack of 1..7 PolyBLEP oscillators (detuned + panned, 1/sqrt(N) gain)
- * + optional square octave-up mid layer -> stereo resonant LPF (modulated by Filter ADSR) -> Amp ADSR.
+ * + optional square octave-up mid layer -> stereo resonant LPF (modulated by Filter ADSR) -> Drive -> Amp ADSR.
+ * Pitch envelope + LFO -> pitch retune all oscillators per sub-block; LFO -> filter offsets the cutoff.
  * With 1 unison voice and no spread, L and R are identical (the plain single saw).
  */
 class Voice
@@ -38,7 +49,9 @@ public:
                        float resonanceNorm,
                        float filterEnvOctaves,
                        float unisonDetune,
-                       float stereoSpread) noexcept;
+                       float stereoSpread,
+                       float drive,
+                       const VoiceModulation& modulation) noexcept;
 
     bool isActive() const noexcept { return active; }
     bool isReleasing() const noexcept { return active && releasing; }
@@ -51,6 +64,7 @@ private:
     void updateAdsrParameters (const SynthParameters& params) noexcept;
     void applyFilterParameters (FilterType filterType, float cutoffHz, float resonanceNorm) noexcept;
     void updateUnisonLayout (int numVoices, float detune, float spread, float midMix) noexcept;
+    void applyOscillatorFrequencies (double pitchMultiplier) noexcept;
     static float midiNoteToHz (int noteNumber) noexcept;
 
     double sampleRate { 48000.0 };
@@ -60,6 +74,11 @@ private:
     std::array<float, maxUnisonVoices> unisonGainLeft {};
     std::array<float, maxUnisonVoices> unisonGainRight {};
     PolyBlepOscillator midLayerOscillator;
+    std::array<double, maxUnisonVoices> unisonRatio {}; // detune ratio of each unison oscillator
+    double noteHz { 440.0 };
+    double appliedPitchMultiplier { 1.0 };
+    bool frequenciesDirty { true };
+    float pitchEnvLevel { 0.0f };       // 1 at note-on, decays exponentially to 0
     int unisonCount { 1 };
     float layoutDetune { -1.0f };
     float layoutSpread { -1.0f };

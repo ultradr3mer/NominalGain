@@ -230,6 +230,7 @@ juce::var NogSequence::synthParametersToVar (const SynthParameters& p)
     obj->setProperty ("resonance", tidyFloat (p.resonance));
     obj->setProperty ("filterEnvAmount", tidyFloat (p.filterEnvOctaves));
     obj->setProperty ("velocityToFilter", tidyFloat (p.velocityToFilter));
+    obj->setProperty ("drive", tidyFloat (p.drive));
     obj->setProperty ("filterAttack", tidyFloat (p.filterAttackMs));
     obj->setProperty ("filterDecay", tidyFloat (p.filterDecayMs));
     obj->setProperty ("filterSustain", tidyFloat (p.filterSustain));
@@ -246,6 +247,11 @@ juce::var NogSequence::synthParametersToVar (const SynthParameters& p)
     obj->setProperty ("unisonDetune", tidyFloat (p.unisonDetune));
     obj->setProperty ("stereoSpread", tidyFloat (p.stereoSpread));
     obj->setProperty ("midLayerMix", tidyFloat (p.midLayerMix));
+    obj->setProperty ("pitchEnvAmount", tidyFloat (p.pitchEnvSemitones));
+    obj->setProperty ("pitchEnvDecay", tidyFloat (p.pitchEnvDecayMs));
+    obj->setProperty ("lfoRate", tidyFloat (p.lfoRateHz));
+    obj->setProperty ("lfoToPitch", tidyFloat (p.lfoToPitchCents));
+    obj->setProperty ("lfoToFilter", tidyFloat (p.lfoToFilterOct));
     obj->setProperty ("reverbLowCut", tidyFloat (p.reverbLowCutHz));
     obj->setProperty ("delayEnabled", p.delayEnabled);
     obj->setProperty ("delayDivision", delayDivisionToString (p.delayDivision));
@@ -279,6 +285,7 @@ SynthParameters NogSequence::synthParametersFromVar (const juce::var& json)
     p.resonance = readParam (json, "resonance", p.resonance, 0.0f, 0.95f);
     p.filterEnvOctaves = readParam (json, "filterEnvAmount", p.filterEnvOctaves, -4.0f, 6.0f);
     p.velocityToFilter = readParam (json, "velocityToFilter", p.velocityToFilter, 0.0f, 1.0f);
+    p.drive = readParam (json, "drive", p.drive, 0.0f, 1.0f);
     p.filterAttackMs = readParam (json, "filterAttack", p.filterAttackMs, 1.0f, 2000.0f);
     p.filterDecayMs = readParam (json, "filterDecay", p.filterDecayMs, 5.0f, 3000.0f);
     p.filterSustain = readParam (json, "filterSustain", p.filterSustain, 0.0f, 1.0f);
@@ -295,6 +302,11 @@ SynthParameters NogSequence::synthParametersFromVar (const juce::var& json)
     p.unisonDetune = readParam (json, "unisonDetune", p.unisonDetune, 0.0f, 1.0f);
     p.stereoSpread = readParam (json, "stereoSpread", p.stereoSpread, 0.0f, 1.0f);
     p.midLayerMix = readParam (json, "midLayerMix", p.midLayerMix, 0.0f, 1.0f);
+    p.pitchEnvSemitones = readParam (json, "pitchEnvAmount", p.pitchEnvSemitones, 0.0f, 24.0f);
+    p.pitchEnvDecayMs = readParam (json, "pitchEnvDecay", p.pitchEnvDecayMs, 5.0f, 150.0f);
+    p.lfoRateHz = readParam (json, "lfoRate", p.lfoRateHz, 0.2f, 15.0f);
+    p.lfoToPitchCents = readParam (json, "lfoToPitch", p.lfoToPitchCents, 0.0f, 50.0f);
+    p.lfoToFilterOct = readParam (json, "lfoToFilter", p.lfoToFilterOct, 0.0f, 1.5f);
     p.reverbLowCutHz = readParam (json, "reverbLowCut", p.reverbLowCutHz, 20.0f, 1000.0f);
     p.delayEnabled = readDouble (json, "delayEnabled", p.delayEnabled ? 1.0 : 0.0) >= 0.5;
     p.delayDivision = delayDivisionFromVar (json["delayDivision"], p.delayDivision);

@@ -2,7 +2,7 @@
 
 A synthesizer plugin (VST3/LV2) and standalone desktop app for Linux, built with C++ and JUCE. Its first goal is to recreate one specific lead sound: a bright saw pluck taken from a recording.
 
-**Status (2026-12-13):** **sound upgrade**: unison/supersaw (1–7 voices, detune, stereo spread, mid layer), tempo-synced stereo ping-pong delay, reverb low-cut and optional 4/4 sidechain ducking, plus the **Trance Supersaw** factory preset. Before that: **chord bar** (Note / Major / Minor triads + Gm–F–Dm–E♭ progression pads) and `.nog` pattern format + **Piano Roll** editor complete (edit, import `.mid`, live playback, Render WAV, `NominalGainRender --nog`), on top of reverb, MIDI file player and the shared `OfflineWavRenderer`. Next step: sound-tuning iteration.
+**Status (2026-12-18):** **pitch envelope + sine LFO** (note-on pitch drop, `LFO → Pitch`, `LFO → Filter`) in a new **Modulation** panel, tuned into **Hard Pluck**; before that post-filter `Drive` and the Hard Pluck preset. Earlier **sound upgrade**: unison/supersaw (1–7 voices, detune, stereo spread, mid layer), tempo-synced stereo ping-pong delay, reverb low-cut and optional 4/4 sidechain ducking, plus the **Trance Supersaw** factory preset. Before that: **chord bar** (Note / Major / Minor triads + Gm–F–Dm–E♭ progression pads) and `.nog` pattern format + **Piano Roll** editor complete (edit, import `.mid`, live playback, Render WAV, `NominalGainRender --nog`), on top of reverb, MIDI file player and the shared `OfflineWavRenderer`. Next step: sound-tuning iteration.
 
 **For agents:** read [PROJECT.md](PROJECT.md) first. It holds the concept, every decision made so far with its reason, scope, architecture, rules, verification approach and open questions. This README only explains *what is where* and how to build and run it.
 
@@ -74,16 +74,18 @@ Try the §3.2 supersaw sound, or add FX to any patch (tempo for delay/sidechain:
 ./build/NominalGainRender --nog patterns/hook.nog --unison 7 --detune 0.3 --spread 0.8 --delay on --delay-div 3/16 --sidechain on --out renders/hook_wide.wav
 ```
 
-New flags: `--unison <1..7>`, `--detune <0..1>`, `--spread <0..1>`, `--mid-layer <0..1>`, `--reverb-low-cut <hz>`, `--delay <on|off>`, `--delay-div <1/8|3/16|1/4>`, `--delay-feedback <0..0.85>`, `--delay-mix <0..1>`, `--sidechain <on|off>`, `--sidechain-depth <0..0.85>`, `--bpm <40..300>`; `--preset` also accepts `trance-supersaw`. `--help` lists everything.
+New flags: `--drive <0..1>`, `--pitch-env <0..24>` (semitones), `--pitch-decay <5..150>` (ms), `--lfo-rate <0.2..15>` (Hz), `--lfo-pitch <0..50>` (cents), `--lfo-filter <0..1.5>` (octaves), `--unison <1..7>`, `--detune <0..1>`, `--spread <0..1>`, `--mid-layer <0..1>`, `--reverb-low-cut <hz>`, `--delay <on|off>`, `--delay-div <1/8|3/16|1/4>`, `--delay-feedback <0..0.85>`, `--delay-mix <0..1>`, `--sidechain <on|off>`, `--sidechain-depth <0..0.85>`, `--bpm <40..300>`; `--preset` also accepts `trance-supersaw`, `hard-pluck` and `wide-drive-lead`. `--help` lists everything.
 
 Or click **Render WAV...** directly in the app's MIDI player bar to export the active sequence (a loaded `.mid` or the Piano Roll pattern) using your current live synth settings.
 
 ### 4. Sound: presets, unison and FX
 
-The Synth view has two rows of panels: **Oscillator · Filter · Filter Envelope · Amp Envelope & Output** on top, **Reverb · Delay · Sidechain · Tempo** below.
+The Synth view has two rows of panels: **Oscillator · Filter · Filter Envelope · Amp Envelope & Output** on top, **Modulation · Reverb · Delay · Sidechain & Tempo** below.
 
-- **Presets (header):** *Reference Pluck* = the measured target of PROJECT.md §3.1 (one dry saw); *Open Saw* = test patch; *Trance Supersaw* = the §3.2 listening target (7 voices, detune 0.30, spread 0.80, dotted-1/8 delay into the reverb). Presets never change the tempo.
+- **Presets (header):** pick a sound in the **Preset** dropdown (factory presets, then your own); **Save...** stores the current sound under a name as `~/.config/NominalGain/Presets/<name>.ngpreset` (asks before replacing an existing one). The file is plain JSON, `{ "format": "NominalGainPreset", "version": 1, "name": ..., "synthParameters": { ... } }`, with the same `synthParameters` block as `.nog` (see §6); copy files into that folder to share them. The list is read when the editor opens and after each save. Factory presets: *Reference Pluck* = the measured target of PROJECT.md §3.1 (one dry saw); *Open Saw* = test patch; *Trance Supersaw* = the §3.2 listening target (7 voices, detune 0.30, spread 0.80, dotted-1/8 delay into the reverb); *Hard Pluck* = direct, grinding pluck (3-voice tight detune 0.10, narrow spread 0.12, post-filter `Drive` 0.55, sustained gate, +2.5 st pitch drop over ~20 ms, LFO 5.5 Hz at 8 cents / 0.12 oct, dry: no reverb, no delay). *Wide Drive Lead* = the developer's own patch (4 voices, detune 0.30, spread 0.64, mid layer 0.23, cutoff 4920 Hz, full `Drive`, 56 ms filter swell, reverb 0.40 with 42 Hz low-cut). Presets (factory and user) never change the tempo.
+- **Filter:** `Ladder` (24 dB/oct) or `SVF` (12 dB/oct), cutoff, resonance, envelope amount, velocity → filter, and post-filter `Drive` (`tanh` saturation for harmonic grit; faded in over the first 0.1 so it leaves 0 without a level jump).
 - **Oscillator:** `Voices` 1–7 detuned copies of the saw, spread symmetrically (outermost ±50 cents at `Detune` 1) and panned across the stereo field by `Spread`; the level is compensated by 1/√N so changing the voice count keeps the loudness. `Mid Layer` adds a square one octave up for upper-mid bite.
+- **Modulation:** `Pitch Env` (0–24 semitones) starts each note that far above its pitch and drops onto it exponentially (`Pitch Dec` = time constant, 5–150 ms), like a plucked string. A free-running sine LFO (`LFO Rate` 0.2–15 Hz, shared by all voices) wobbles oscillator pitch (`LFO Pitch`, ± cents) and filter cutoff (`LFO Filter`, ± octaves; the cutoff stays within 20 Hz … 0.45 × sample rate). All depths 0 = off; the other presets leave them off.
 - **Reverb:** `Low Cut` (20–1000 Hz, default 200 Hz) is a high-pass on the reverb return only, so the low end stays dry and clean.
 - **Delay:** tempo-synced stereo ping-pong (`1/8`, `3/16` = dotted 1/8, `1/4`), feedback and mix. It feeds into the reverb. Switching it off fades its input in 15 ms and lets the echoes ring out.
 - **Sidechain:** 4/4 ducking on every quarter note (smooth ~5 ms dip, recovery over half a beat), `Depth` up to 0.85. Applies to dry, delay and reverb.
@@ -116,7 +118,7 @@ Switch the header toggle from **Synth** to **Piano Roll**. The pattern becomes t
 }
 ```
 
-`synthParameters` is optional; its keys are the APVTS parameter IDs (`waveform`, `filterType`, `cutoff`, `resonance`, `filterEnvAmount`, `velocityToFilter`, `filterAttack/Decay/Sustain/Release`, `ampAttack/Decay/Sustain/Release`, `reverbEnabled`, `reverbMix`, `reverbSize`, `reverbLowCut`, `outputGain`, `unisonVoices`, `unisonDetune`, `stereoSpread`, `midLayerMix`, `delayEnabled`, `delayDivision` (`"1/8"`, `"3/16"`, `"1/4"`), `delayFeedback`, `delayMix`, `sidechainEnabled`, `sidechainDepth`). The tempo is not part of `synthParameters`: the pattern's own `bpm` drives delay and sidechain. Missing keys fall back to "Reference Pluck"; values are clamped to the parameter ranges. The pattern loops over `lengthBeats`; notes starting at or past it are kept but not played.
+`synthParameters` is optional; its keys are the APVTS parameter IDs (`waveform`, `filterType`, `cutoff`, `resonance`, `filterEnvAmount`, `velocityToFilter`, `drive`, `filterAttack/Decay/Sustain/Release`, `ampAttack/Decay/Sustain/Release`, `reverbEnabled`, `reverbMix`, `reverbSize`, `reverbLowCut`, `outputGain`, `unisonVoices`, `unisonDetune`, `stereoSpread`, `midLayerMix`, `pitchEnvAmount`, `pitchEnvDecay`, `lfoRate`, `lfoToPitch`, `lfoToFilter`, `delayEnabled`, `delayDivision` (`"1/8"`, `"3/16"`, `"1/4"`), `delayFeedback`, `delayMix`, `sidechainEnabled`, `sidechainDepth`). The tempo is not part of `synthParameters`: the pattern's own `bpm` drives delay and sidechain. Missing keys fall back to "Reference Pluck"; values are clamped to the parameter ranges. The pattern loops over `lengthBeats`; notes starting at or past it are kept but not played.
 
 Install plugins locally for DAWs:
 
@@ -134,13 +136,17 @@ cp -r build/NominalGain_artefacts/Release/LV2/NominalGain.lv2 ~/.lv2/
 |---|---|---|
 | `README.md` | This file: build instructions, overview and file index | Orientation for humans and agents |
 | `.gitignore` | Ignores build output, Python venvs, editor folders, test renders | Keeps the repo clean |
+| `build.sh` | Configures (if needed), builds with `-j 3`, and runs `ctest` | One-command build & test |
+| `run.sh` | Builds if needed and launches the Standalone app | Avoids typing the deep `build/...` binary path |
 | `CMakeLists.txt` | C++20 + JUCE 8 (`8.0.17-security`) CMake build for `NominalGainDSP`, Standalone, VST3, LV2, `NominalGainRender`, and `NominalGainTests` | Single build definition |
 | `PROJECT.md` | Project spec: concept, decisions D1–D12, measured & listening sound target, v1 scope, architecture, engineering rules, verification, open questions, milestones | The single source of truth for what to build. Read before coding. |
-| `src/dsp/` | Pure DSP, free of GUI/plugin-host includes: `SynthParameters` (patch + factory presets), `PolyBlepOscillator`, `Ladder24Filter`, `Voice` (stereo unison stack + mid layer → stereo LPF → ADSRs), `SynthEngine` (8 voices, then ping-pong delay → reverb with low-cut → sidechain → gain), `SequenceRenderer` (offline render, tail estimate) | Testable headless core |
-| `src/plugin/` | `NominalGainAudioProcessor` (APVTS, factory presets, tempo/beat source for delay + sidechain, owns the Piano Roll pattern), `Chords.h` (triads, progression pads, note ref-counting), `MidiFilePlayer` (lock-free playback of `.mid` or `.nog` sequences, live-edit pointer swap), `NogSequence` (`.nog` JSON format, beat→event conversion, `.mid` import), `OfflineWavRenderer` (24-bit WAV export) | Plugin + standalone audio/MIDI host entry point |
-| `src/ui/` | `NominalGainAudioProcessorEditor` (Synth / Piano Roll view toggle, 2×4 control panels incl. unison, reverb, delay, sidechain, tempo, MIDI player + Render WAV bar, chord bar, computer-keyboard typing), `ChordKeyboardComponent` (on-screen keyboard that plays triads in chord mode), `PianoRollComponent` (pattern editor) | Plugin + testbench UI |
+| `src/dsp/` | Pure DSP, free of GUI/plugin-host includes: `SynthParameters` (patch + factory presets), `PolyBlepOscillator`, `Ladder24Filter`, `Voice` (stereo unison stack + mid layer with pitch envelope / LFO → stereo LPF → drive → ADSRs), `SynthEngine` (8 voices + shared sine LFO, then ping-pong delay → reverb with low-cut → sidechain → gain), `SequenceRenderer` (offline render, tail estimate) | Testable headless core |
+| `src/plugin/` | `NominalGainAudioProcessor` (APVTS, factory presets, tempo/beat source for delay + sidechain, owns the Piano Roll pattern), `Chords.h` (triads, progression pads, note ref-counting), `MidiFilePlayer` (lock-free playback of `.mid` or `.nog` sequences, live-edit pointer swap), `PresetFile` (user presets, `.ngpreset` JSON), `NogSequence` (`.nog` JSON format, beat→event conversion, `.mid` import), `OfflineWavRenderer` (24-bit WAV export) | Plugin + standalone audio/MIDI host entry point |
+| `patterns/` | `reference_intro_arp.nog` — 165.2 BPM 8th-note intro pattern with varied note lengths and embedded `Hard Pluck` patch (incl. pitch drop and LFO wobble) | Ready-to-load Piano Roll reference pattern |
+| `presets/` | User presets (`.ngpreset`) saved from the app (`My Preset`, `My Preset2`: driven saw leads with a strong pitch drop and LFO pitch wobble) | Keeps the developer's own sounds under version control. The app reads `~/.config/NominalGain/Presets`; copy files there to use them |
+| `src/ui/` | `NominalGainAudioProcessorEditor` (Synth / Piano Roll view toggle, 2×4 control panels incl. unison, modulation, reverb, delay, sidechain & tempo, MIDI player + Render WAV bar, chord bar, computer-keyboard typing), `ChordKeyboardComponent` (on-screen keyboard that plays triads in chord mode), `PianoRollComponent` (pattern editor) | Plugin + testbench UI |
 | `tools/render/` | Offline WAV renderer CLI (`NominalGainRender`) sharing `OfflineWavRenderer`; renders `--note`, `--midi` or `--nog` | Headless rendering for verification |
-| `tests/` | Automated JUCE `UnitTest` suite (`SynthEngineTests`, `MidiFilePlayerTests`, `OfflineRenderTests`, `NogSequenceTests`, `ChordTests`) | Headless DSP, playback, `.nog` format, chords & render verification |
+| `tests/` | Automated JUCE `UnitTest` suite (`SynthEngineTests`, `MidiFilePlayerTests`, `OfflineRenderTests`, `NogSequenceTests`, `ChordTests`, `PresetFileTests`) | Headless DSP, playback, `.nog` format, chords & render verification |
 | `reference/` | Everything about the target sound. **Read-only input**: don't modify, and don't put build output here. | The sound the synth is meant to recreate, plus how it was measured |
 
 ### `reference/recording/`
@@ -195,5 +201,5 @@ Several scripts assume this specific track (section times, 165 BPM, B♭4 notes)
 
 ## Not in this folder
 
-- No git remote. The repo is local only; ask before adding a remote or pushing.
+- The repo is on GitHub (`origin` = `ultradr3mer/NominalGain`, plus an `archive` remote). Changes go through feature branches and pull requests into `main`; ask before pushing.
 - The Python venv used for the analysis lived in a temporary folder and isn't part of the project. Recreate it from `requirements.txt`.

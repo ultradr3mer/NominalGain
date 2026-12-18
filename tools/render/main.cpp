@@ -42,7 +42,7 @@ void printUsage()
               << "  --tail <sec>                     Extra tail in seconds (default: auto from release/reverb)\n"
               << "  --out <file.wav>                 Output WAV path (default: renders/out.wav)\n"
               << "  --samplerate <hz>                Sample rate (default: 48000)\n"
-              << "  --preset <reference-pluck|open-saw|trance-supersaw>\n"
+              << "  --preset <reference-pluck|open-saw|trance-supersaw|hard-pluck|wide-drive-lead>\n"
               << "                                   Base preset (default: reference-pluck)\n"
               << "  --waveform <saw|square>          Oscillator waveform\n"
               << "  --filter <ladder|svf>            Filter type\n"
@@ -54,6 +54,7 @@ void printUsage()
               << "  --filter-sustain <0..1>          Filter sustain level\n"
               << "  --filter-release <ms>            Filter release ms\n"
               << "  --vel-to-filter <0..1>           Velocity to filter envelope amount\n"
+              << "  --drive <0..1>                   Post-filter saturation / grit\n"
               << "  --amp-attack <ms>                Amp attack ms\n"
               << "  --amp-decay <ms>                 Amp decay ms\n"
               << "  --amp-sustain <0..1>             Amp sustain level\n"
@@ -66,6 +67,11 @@ void printUsage()
               << "  --detune <0..1>                  Unison detune (1 = outer voices +-50 cents)\n"
               << "  --spread <0..1>                  Unison stereo spread\n"
               << "  --mid-layer <0..1>               Square one octave up, for upper-mid bite\n"
+              << "  --pitch-env <0..24>              Pitch envelope: semitones above the note at note-on\n"
+              << "  --pitch-decay <5..150>           Pitch envelope decay time constant (ms)\n"
+              << "  --lfo-rate <0.2..15>             Sine LFO rate (Hz)\n"
+              << "  --lfo-pitch <0..50>              LFO -> pitch depth (cents)\n"
+              << "  --lfo-filter <0..1.5>            LFO -> filter cutoff depth (octaves)\n"
               << "  --reverb-low-cut <hz>            High-pass on the reverb return [20..1000]\n"
               << "  --delay <on|off>                 Tempo-synced stereo ping-pong delay\n"
               << "  --delay-div <1/8|3/16|1/4>       Delay time (3/16 = dotted 1/8)\n"
@@ -125,6 +131,10 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
                 opts.params = nominalgain::dsp::SynthParameters::openSaw();
             else if (presetName == "trance-supersaw")
                 opts.params = nominalgain::dsp::SynthParameters::tranceSupersaw();
+            else if (presetName == "hard-pluck")
+                opts.params = nominalgain::dsp::SynthParameters::hardPluck();
+            else if (presetName == "wide-drive-lead")
+                opts.params = nominalgain::dsp::SynthParameters::wideDriveLead();
             else
                 opts.params = nominalgain::dsp::SynthParameters::referencePluck();
         }
@@ -181,6 +191,8 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             opts.params.filterReleaseMs = juce::jlimit (2.0f, 3000.0f, nextValue().getFloatValue());
         else if (arg == "--vel-to-filter")
             opts.params.velocityToFilter = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--drive")
+            opts.params.drive = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
         else if (arg == "--amp-attack")
             opts.params.ampAttackMs = juce::jlimit (1.0f, 2000.0f, nextValue().getFloatValue());
         else if (arg == "--amp-decay")
@@ -205,6 +217,16 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
             opts.params.stereoSpread = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
         else if (arg == "--mid-layer")
             opts.params.midLayerMix = juce::jlimit (0.0f, 1.0f, nextValue().getFloatValue());
+        else if (arg == "--pitch-env")
+            opts.params.pitchEnvSemitones = juce::jlimit (0.0f, 24.0f, nextValue().getFloatValue());
+        else if (arg == "--pitch-decay")
+            opts.params.pitchEnvDecayMs = juce::jlimit (5.0f, 150.0f, nextValue().getFloatValue());
+        else if (arg == "--lfo-rate")
+            opts.params.lfoRateHz = juce::jlimit (0.2f, 15.0f, nextValue().getFloatValue());
+        else if (arg == "--lfo-pitch")
+            opts.params.lfoToPitchCents = juce::jlimit (0.0f, 50.0f, nextValue().getFloatValue());
+        else if (arg == "--lfo-filter")
+            opts.params.lfoToFilterOct = juce::jlimit (0.0f, 1.5f, nextValue().getFloatValue());
         else if (arg == "--reverb-low-cut")
             opts.params.reverbLowCutHz = juce::jlimit (20.0f, 1000.0f, nextValue().getFloatValue());
         else if (arg == "--delay")
