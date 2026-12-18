@@ -15,6 +15,25 @@ enum class FilterType : int
     svf = 1
 };
 
+/** Tempo-synced delay time, in quarter-note beats: 1/8 = 0.5, dotted 1/8 (3/16) = 0.75, 1/4 = 1.0. */
+enum class DelayDivision : int
+{
+    eighth = 0,
+    dottedEighth = 1,
+    quarter = 2
+};
+
+constexpr double delayDivisionBeats (DelayDivision division) noexcept
+{
+    switch (division)
+    {
+        case DelayDivision::eighth:       return 0.5;
+        case DelayDivision::dottedEighth: return 0.75;
+        case DelayDivision::quarter:      return 1.0;
+    }
+    return 0.75;
+}
+
 /**
  * Plain POD parameter snapshot passed from host/APVTS into SynthEngine.
  * Keeps pure DSP independent of AudioProcessorValueTreeState and GUI headers.
@@ -30,6 +49,12 @@ struct SynthParameters
     float filterEnvOctaves { 3.5f };    // signed octaves [-4, +6]
     float velocityToFilter { 0.35f };   // [0, 1]
 
+    // Unison / supersaw stack (per voice). 1 voice + 0 spread = the plain single saw of §3.1.
+    int unisonVoices { 1 };             // [1, 7]
+    float unisonDetune { 0.0f };        // [0, 1] -> outermost voices at +-50 cents
+    float stereoSpread { 0.0f };        // [0, 1] -> outermost voices panned hard L/R
+    float midLayerMix { 0.0f };         // [0, 1] square one octave up, for upper-mid bite
+
     float filterAttackMs { 1.5f };
     float filterDecayMs { 165.0f };
     float filterSustain { 0.08f };
@@ -43,6 +68,21 @@ struct SynthParameters
     bool reverbEnabled { false };       // off by default: keeps the M2 sound and old saved states unchanged
     float reverbMix { 0.22f };          // [0, 1]
     float reverbSize { 0.55f };         // [0, 1]
+    float reverbLowCutHz { 200.0f };    // [20, 1000] high-pass on the wet reverb return
+
+    // Tempo-synced stereo ping-pong delay (feeds into the reverb).
+    bool delayEnabled { false };
+    DelayDivision delayDivision { DelayDivision::dottedEighth };
+    float delayFeedback { 0.35f };      // [0, 0.85]
+    float delayMix { 0.25f };           // [0, 1]
+
+    // 4/4 sidechain-style ducking, locked to the beat (quarter notes).
+    bool sidechainEnabled { false };
+    float sidechainDepth { 0.5f };      // [0, 0.85]
+
+    // Tempo for delay and sidechain. A session value, not part of a sound: presets and the
+    // .nog synthParameters don't carry it (the processor sets it from host / pattern / "tempo").
+    float tempoBpm { 140.0f };          // [40, 300]
 
     float outputGainDb { -4.0f };
 
@@ -64,7 +104,43 @@ struct SynthParameters
         p.ampReleaseMs = 50.0f;
         p.reverbEnabled = false;
         p.reverbMix = 0.0f;
+        p.unisonVoices = 1;
+        p.unisonDetune = 0.0f;
+        p.stereoSpread = 0.0f;
+        p.midLayerMix = 0.0f;
+        p.delayEnabled = false;
+        p.sidechainEnabled = false;
         p.outputGainDb = -6.0f;
+        return p;
+    }
+
+    /** §3.2 listening target: 7-voice supersaw, dotted-1/8 ping-pong delay into a bright, low-cut reverb. */
+    static constexpr SynthParameters tranceSupersaw() noexcept
+    {
+        SynthParameters p;
+        p.cutoffHz = 1100.0f;
+        p.resonance = 0.18f;
+        p.filterEnvOctaves = 3.2f;
+        p.filterDecayMs = 220.0f;
+        p.filterSustain = 0.12f;
+        p.ampDecayMs = 320.0f;
+        p.ampSustain = 0.10f;
+        p.ampReleaseMs = 120.0f;
+        p.unisonVoices = 7;
+        p.unisonDetune = 0.30f;
+        p.stereoSpread = 0.80f;
+        p.midLayerMix = 0.20f;
+        p.reverbEnabled = true;
+        p.reverbMix = 0.25f;
+        p.reverbSize = 0.70f;
+        p.reverbLowCutHz = 220.0f;
+        p.delayEnabled = true;
+        p.delayDivision = DelayDivision::dottedEighth;
+        p.delayFeedback = 0.38f;
+        p.delayMix = 0.28f;
+        p.sidechainEnabled = false;
+        p.sidechainDepth = 0.5f;
+        p.outputGainDb = -2.5f; // level-matched to Reference Pluck on the reference hook (RMS)
         return p;
     }
 };

@@ -11,22 +11,26 @@ void Voice::prepare (double newSampleRate, int maxBlockSize)
     sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
     maximumBlockSize = maxBlockSize > 0 ? maxBlockSize : 512;
 
-    oscillator.prepare (sampleRate);
+    for (auto& osc : oscillators)
+        osc.prepare (sampleRate);
+    midLayerOscillator.prepare (sampleRate);
+    midLayerOscillator.setWaveform (Waveform::square);
+
     filterEnv.setSampleRate (sampleRate);
     ampEnv.setSampleRate (sampleRate);
 
-    const juce::dsp::ProcessSpec monoSpec {
+    ladderLeft.prepare (sampleRate);
+    ladderRight.prepare (sampleRate);
+
+    const juce::dsp::ProcessSpec stereoSpec {
         sampleRate,
         static_cast<juce::uint32> (maximumBlockSize),
-        1u
+        2u
     };
-
-    ladderFilter.prepare (sampleRate);
-
-    svfFilter.prepare (monoSpec);
+    svfFilter.prepare (stereoSpec);
     svfFilter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
 
-    monoBuffer.setSize (1, maximumBlockSize, false, false, true);
+    stereoBuffer.setSize (2, maximumBlockSize, false, false, true);
     stealTailTotalSamples = std::max (16, static_cast<int> (std::round (0.002 * sampleRate)));
 
     reset();
@@ -34,8 +38,11 @@ void Voice::prepare (double newSampleRate, int maxBlockSize)
 
 void Voice::reset() noexcept
 {
-    oscillator.reset (0.0);
-    ladderFilter.reset();
+    for (auto& osc : oscillators)
+        osc.reset (0.0);
+    midLayerOscillator.reset (0.0);
+    ladderLeft.reset();
+    ladderRight.reset();
     svfFilter.reset();
     filterEnv.reset();
     ampEnv.reset();
@@ -44,17 +51,20 @@ void Voice::reset() noexcept
     releasing = false;
     midiNote = -1;
     velocity = 0.0f;
-    lastOutputSample = 0.0f;
-    stealTailSample = 0.0f;
+    lastOutputLeft = 0.0f;
+    lastOutputRight = 0.0f;
+    stealTailLeft = 0.0f;
+    stealTailRight = 0.0f;
     stealTailSamplesRemaining = 0;
 }
 
 void Voice::noteOn (int newMidiNote, float newVelocity, std::uint64_t newStartOrder,
                     const SynthParameters& params) noexcept
 {
-    if (active && std::abs (lastOutputSample) > 1.0e-6f)
+    if (active && (std::abs (lastOutputLeft) > 1.0e-6f || std::abs (lastOutputRight) > 1.0e-6f))
     {
-        stealTailSample = lastOutputSample;
+        stealTailLeft = lastOutputLeft;
+        stealTailRight = lastOutputRight;
         stealTailSamplesRemaining = stealTailTotalSamples;
     }
 
@@ -64,11 +74,27 @@ void Voice::noteOn (int newMidiNote, float newVelocity, std::uint64_t newStartOr
     active = true;
     releasing = false;
 
-    oscillator.reset (0.0);
-    oscillator.setWaveform (params.waveform);
-    oscillator.setFrequency (midiNoteToHz (midiNote));
+    // A single oscillator starts at phase 0 (the plain saw of §3.1). A unison stack gets
+    // spread, deterministic start phases so the voices don't sum coherently into a spike.
+    const int numVoices = juce::jlimit (1, maxUnisonVoices, params.unisonVoices);
+    for (int i = 0; i < maxUnisonVoices; ++i)
+    {
+        double phase = 0.0;
+        if (numVoices > 1)
+        {
+            const double raw = 0.381966 * static_cast<double> (i) + 0.137 * static_cast<double> (newStartOrder % 16u);
+            phase = raw - std::floor (raw);
+        }
+        oscillators[static_cast<size_t> (i)].reset (phase);
+        oscillators[static_cast<size_t> (i)].setWaveform (params.waveform);
+    }
+    midLayerOscillator.reset (0.0);
 
-    ladderFilter.reset();
+    layoutDetune = -1.0f; // force recomputation for the new pitch
+    updateUnisonLayout (numVoices, params.unisonDetune, params.stereoSpread, params.midLayerMix);
+
+    ladderLeft.reset();
+    ladderRight.reset();
     svfFilter.reset();
 
     filterEnv.reset();
@@ -91,6 +117,50 @@ void Voice::noteOff() noexcept
     ampEnv.noteOff();
 }
 
+void Voice::updateUnisonLayout (int numVoices, float detune, float spread, float midMix) noexcept
+{
+    numVoices = juce::jlimit (1, maxUnisonVoices, numVoices);
+    detune = juce::jlimit (0.0f, 1.0f, detune);
+    spread = juce::jlimit (0.0f, 1.0f, spread);
+    midLayerGain = 0.5f * juce::jlimit (0.0f, 1.0f, midMix);
+
+    if (numVoices == unisonCount
+        && juce::approximatelyEqual (detune, layoutDetune)
+        && juce::approximatelyEqual (spread, layoutSpread))
+        return;
+
+    unisonCount = numVoices;
+    layoutDetune = detune;
+    layoutSpread = spread;
+
+    const double baseHz = static_cast<double> (midiNoteToHz (midiNote < 0 ? 69 : midiNote));
+    const float levelNorm = 1.0f / std::sqrt (static_cast<float> (numVoices));
+
+    for (int i = 0; i < numVoices; ++i)
+    {
+        // Symmetric position in [-1, 1]; the centre voice (odd N) stays at 0.
+        const float x = numVoices == 1 ? 0.0f
+                                       : 2.0f * static_cast<float> (i) / static_cast<float> (numVoices - 1) - 1.0f;
+
+        const double cents = static_cast<double> (x * detune * maxDetuneCents);
+        oscillators[static_cast<size_t> (i)].setFrequency (baseHz * std::exp2 (cents / 1200.0));
+
+        // Equal-power pan law normalised to unity at the centre (L == R == 1 when not spread).
+        const float pan = x * spread;
+        float gl = 1.0f, gr = 1.0f;
+        if (std::abs (pan) > 1.0e-6f)
+        {
+            const float angle = (pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
+            gl = std::cos (angle) * juce::MathConstants<float>::sqrt2;
+            gr = std::sin (angle) * juce::MathConstants<float>::sqrt2;
+        }
+        unisonGainLeft[static_cast<size_t> (i)] = gl * levelNorm;
+        unisonGainRight[static_cast<size_t> (i)] = gr * levelNorm;
+    }
+
+    midLayerOscillator.setFrequency (baseHz * 2.0);
+}
+
 void Voice::applyFilterParameters (FilterType filterType, float cutoffHz, float resonanceNorm) noexcept
 {
     const float clampedCutoff = juce::jlimit (20.0f, static_cast<float> (sampleRate * 0.45), cutoffHz);
@@ -98,8 +168,10 @@ void Voice::applyFilterParameters (FilterType filterType, float cutoffHz, float 
 
     if (filterType == FilterType::ladder)
     {
-        ladderFilter.setCutoffFrequencyHz (clampedCutoff);
-        ladderFilter.setResonance (clampedRes);
+        ladderLeft.setCutoffFrequencyHz (clampedCutoff);
+        ladderLeft.setResonance (clampedRes);
+        ladderRight.setCutoffFrequencyHz (clampedCutoff);
+        ladderRight.setResonance (clampedRes);
     }
     else
     {
@@ -116,28 +188,71 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
                           const SynthParameters& params,
                           float baseCutoffHz,
                           float resonanceNorm,
-                          float filterEnvOctaves) noexcept
+                          float filterEnvOctaves,
+                          float unisonDetune,
+                          float stereoSpread) noexcept
 {
     if ((! active && stealTailSamplesRemaining <= 0) || numSamples <= 0)
         return;
 
-    oscillator.setWaveform (params.waveform);
-    if (! active)
+    for (auto& osc : oscillators)
+        osc.setWaveform (params.waveform);
+
+    if (active)
+        updateUnisonLayout (params.unisonVoices, unisonDetune, stereoSpread, params.midLayerMix);
+    else
         updateAdsrParameters (params);
 
     const float velToFilter = juce::jlimit (0.0f, 1.0f, params.velocityToFilter);
     const float velScale = (1.0f - velToFilter) + velToFilter * velocity;
+    const int numVoices = unisonCount;
 
     int processed = 0;
     while (processed < numSamples)
     {
         const int chunk = std::min (numSamples - processed, maximumBlockSize);
-        auto* mono = monoBuffer.getWritePointer (0);
+        auto* left = stereoBuffer.getWritePointer (0);
+        auto* right = stereoBuffer.getWritePointer (1);
 
         if (active)
         {
-            for (int i = 0; i < chunk; ++i)
-                mono[i] = oscillator.nextSample();
+            if (numVoices == 1)
+            {
+                const float gl = unisonGainLeft[0];
+                const float gr = unisonGainRight[0];
+                for (int i = 0; i < chunk; ++i)
+                {
+                    const float s = oscillators[0].nextSample();
+                    left[i] = s * gl;
+                    right[i] = s * gr;
+                }
+            }
+            else
+            {
+                for (int i = 0; i < chunk; ++i)
+                {
+                    float l = 0.0f, r = 0.0f;
+                    for (int u = 0; u < numVoices; ++u)
+                    {
+                        const auto idx = static_cast<size_t> (u);
+                        const float s = oscillators[idx].nextSample();
+                        l += s * unisonGainLeft[idx];
+                        r += s * unisonGainRight[idx];
+                    }
+                    left[i] = l;
+                    right[i] = r;
+                }
+            }
+
+            if (midLayerGain > 0.0f)
+            {
+                for (int i = 0; i < chunk; ++i)
+                {
+                    const float s = midLayerOscillator.nextSample() * midLayerGain;
+                    left[i] += s;
+                    right[i] += s;
+                }
+            }
 
             // Advance filter envelope across the chunk and use midpoint value for smooth sweeps.
             float envVal = 0.0f;
@@ -156,24 +271,31 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
             if (params.filterType == FilterType::ladder)
             {
                 for (int i = 0; i < chunk; ++i)
-                    mono[i] = ladderFilter.processSample (mono[i]);
+                {
+                    left[i] = ladderLeft.processSample (left[i]);
+                    right[i] = ladderRight.processSample (right[i]);
+                }
             }
             else
             {
-                juce::dsp::AudioBlock<float> block (monoBuffer);
-                auto subBlock = block.getSubBlock (0, static_cast<size_t> (chunk));
-                juce::dsp::ProcessContextReplacing<float> context (subBlock);
-                svfFilter.process (context);
+                for (int i = 0; i < chunk; ++i)
+                {
+                    left[i] = svfFilter.processSample (0, left[i]);
+                    right[i] = svfFilter.processSample (1, right[i]);
+                }
+                svfFilter.snapToZero();
             }
 
-            ampEnv.applyEnvelopeToBuffer (monoBuffer, 0, chunk);
-
             for (int i = 0; i < chunk; ++i)
-                mono[i] *= velocity;
+            {
+                const float gain = ampEnv.getNextSample() * velocity;
+                left[i] *= gain;
+                right[i] *= gain;
+            }
         }
         else
         {
-            monoBuffer.clear (0, chunk);
+            stereoBuffer.clear (0, chunk);
         }
 
         if (stealTailSamplesRemaining > 0)
@@ -182,23 +304,35 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
             {
                 const float fade = static_cast<float> (stealTailSamplesRemaining)
                                  / static_cast<float> (stealTailTotalSamples);
-                mono[i] += stealTailSample * fade;
+                left[i] += stealTailLeft * fade;
+                right[i] += stealTailRight * fade;
                 --stealTailSamplesRemaining;
             }
         }
 
         const int outChannels = outputBuffer.getNumChannels();
-        for (int ch = 0; ch < outChannels; ++ch)
-            outputBuffer.addFrom (ch, startSample + processed, mono, chunk);
+        const int outStart = startSample + processed;
+        if (outChannels == 1)
+        {
+            outputBuffer.addFrom (0, outStart, left, chunk, 0.5f);
+            outputBuffer.addFrom (0, outStart, right, chunk, 0.5f);
+        }
+        else if (outChannels >= 2)
+        {
+            outputBuffer.addFrom (0, outStart, left, chunk);
+            outputBuffer.addFrom (1, outStart, right, chunk);
+        }
 
-        lastOutputSample = mono[chunk - 1];
+        lastOutputLeft = left[chunk - 1];
+        lastOutputRight = right[chunk - 1];
 
         if (active && ! ampEnv.isActive())
         {
             active = false;
             releasing = false;
             midiNote = -1;
-            lastOutputSample = 0.0f;
+            lastOutputLeft = 0.0f;
+            lastOutputRight = 0.0f;
         }
 
         processed += chunk;

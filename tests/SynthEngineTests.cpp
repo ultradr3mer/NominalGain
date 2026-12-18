@@ -88,6 +88,86 @@ double measureHarmonicCentroidHz (const float* samples, int startSample, int num
     return magSum > 1.0e-12 ? (weightedSum / magSum) : 0.0;
 }
 
+/**
+ * Renders one note (on at 0, off at noteOffSec) and switches to `paramsAfter` at changeAtSec
+ * (rounded to a block boundary), the way a host automates a parameter between blocks.
+ */
+juce::AudioBuffer<float> renderWithParameterChange (double sampleRate,
+                                                    int midiNote,
+                                                    double noteOffSec,
+                                                    double totalDurationSec,
+                                                    const nominalgain::dsp::SynthParameters& paramsBefore,
+                                                    double changeAtSec,
+                                                    const nominalgain::dsp::SynthParameters& paramsAfter)
+{
+    constexpr int blockSize = 256;
+    const int totalSamples = static_cast<int> (std::ceil (totalDurationSec * sampleRate));
+    const int noteOffSample = static_cast<int> (std::llround (noteOffSec * sampleRate));
+    const int changeSample = static_cast<int> (std::llround (changeAtSec * sampleRate));
+
+    nominalgain::dsp::SynthEngine engine;
+    engine.setParameters (paramsBefore);
+    engine.prepare (sampleRate, blockSize);
+
+    juce::AudioBuffer<float> out (2, totalSamples);
+    juce::AudioBuffer<float> block (2, blockSize);
+    juce::MidiBuffer midi;
+    bool changed = false;
+
+    for (int pos = 0; pos < totalSamples; pos += blockSize)
+    {
+        const int n = std::min (blockSize, totalSamples - pos);
+        block.setSize (2, n, false, false, true);
+        midi.clear();
+
+        if (! changed && pos >= changeSample)
+        {
+            engine.setParameters (paramsAfter);
+            changed = true;
+        }
+        if (pos == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, midiNote, 0.9f), 0);
+        if (noteOffSample >= pos && noteOffSample < pos + n)
+            midi.addEvent (juce::MidiMessage::noteOff (1, midiNote), noteOffSample - pos);
+
+        engine.process (block, midi);
+        for (int ch = 0; ch < 2; ++ch)
+            out.copyFrom (ch, pos, block, ch, 0, n);
+    }
+    return out;
+}
+
+double windowEnergy (const juce::AudioBuffer<float>& buffer, int channel, double startSec, double endSec, double sampleRate)
+{
+    const int start = juce::jlimit (0, buffer.getNumSamples(), static_cast<int> (startSec * sampleRate));
+    const int end = juce::jlimit (0, buffer.getNumSamples(), static_cast<int> (endSec * sampleRate));
+    double sum = 0.0;
+    const auto* data = buffer.getReadPointer (channel);
+    for (int i = start; i < end; ++i)
+        sum += static_cast<double> (data[i]) * data[i];
+    return end > start ? sum / (end - start) : 0.0;
+}
+
+double windowRms (const juce::AudioBuffer<float>& buffer, double startSec, double endSec, double sampleRate)
+{
+    return std::sqrt (0.5 * (windowEnergy (buffer, 0, startSec, endSec, sampleRate)
+                             + windowEnergy (buffer, 1, startSec, endSec, sampleRate)));
+}
+
+float maxSampleDelta (const juce::AudioBuffer<float>& buffer, double startSec, double endSec, double sampleRate)
+{
+    const int start = std::max (1, static_cast<int> (startSec * sampleRate));
+    const int end = std::min (buffer.getNumSamples(), static_cast<int> (endSec * sampleRate));
+    float maxDelta = 0.0f;
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+    {
+        const auto* data = buffer.getReadPointer (ch);
+        for (int i = start; i < end; ++i)
+            maxDelta = std::max (maxDelta, std::abs (data[i] - data[i - 1]));
+    }
+    return maxDelta;
+}
+
 class SynthEngineTests final : public juce::UnitTest
 {
 public:
@@ -105,6 +185,10 @@ public:
         testReferencePluckPhraseSanity();
         testReverbOffLeavesDrySignalUntouched();
         testClickFreeBoundariesAndVoiceStealing();
+        testUnisonStereoWidthAndLevel();
+        testStereoDelayEchoTiming();
+        testDelayToggleOffLetsTailRingOut();
+        testSidechainDucksOnTheBeat();
     }
 
 private:
@@ -478,6 +562,190 @@ private:
 
         expect (maxStealDelta < 0.45f,
                 "Polyphonic voice-stealing max delta too high: " + juce::String (maxStealDelta));
+    }
+
+    void testUnisonStereoWidthAndLevel()
+    {
+        beginTest ("Unison: 5 spread voices give a stereo image; 1..7 voices keep the level; peak <= 0 dBFS");
+
+        constexpr double sr = 48000.0;
+        auto params = nominalgain::dsp::SynthParameters::referencePluck();
+        params.unisonVoices = 5;
+        params.unisonDetune = 0.35f;
+        params.stereoSpread = 0.8f;
+        params.midLayerMix = 0.25f;
+
+        const auto wide = renderSingleNote (sr, 57, 1.0f, 0.4, 0.6, params);
+        double sideEnergy = 0.0, midEnergy = 0.0;
+        float peak = 0.0f;
+        bool finite = true;
+        for (int i = 0; i < wide.getNumSamples(); ++i)
+        {
+            const float l = wide.getSample (0, i), r = wide.getSample (1, i);
+            finite = finite && std::isfinite (l) && std::isfinite (r);
+            peak = std::max (peak, std::max (std::abs (l), std::abs (r)));
+            sideEnergy += 0.25 * (l - r) * (l - r);
+            midEnergy += 0.25 * (l + r) * (l + r);
+        }
+        expect (finite, "Unison output must be finite");
+        expect (peak > 0.02f && peak <= 1.0f, "Unison peak out of range: " + juce::String (peak));
+        expect (sideEnergy > 0.02 * midEnergy,
+                "Spread unison should have a clear side signal, side/mid = " + juce::String (sideEnergy / midEnergy));
+
+        // One voice, no spread: L and R are identical (the plain saw of PROJECT.md 3.1).
+        const auto mono = renderSingleNote (sr, 57, 1.0f, 0.4, 0.6, nominalgain::dsp::SynthParameters::referencePluck());
+        float maxLrDiff = 0.0f;
+        for (int i = 0; i < mono.getNumSamples(); ++i)
+            maxLrDiff = std::max (maxLrDiff, std::abs (mono.getSample (0, i) - mono.getSample (1, i)));
+        expect (maxLrDiff < 1.0e-7f, "Single voice must stay mono, max L-R = " + juce::String (maxLrDiff));
+
+        // 1/sqrt(N) compensation: the sustained level of 1 vs 7 detuned voices stays within 3 dB.
+        auto open = nominalgain::dsp::SynthParameters::openSaw();
+        open.unisonDetune = 0.3f;
+        open.stereoSpread = 0.5f;
+        open.unisonVoices = 1;
+        const auto one = renderSingleNote (sr, 57, 0.9f, 1.0, 1.0, open);
+        const double rms1 = windowRms (one, 0.2, 0.9, sr);
+        open.unisonVoices = 7;
+        const auto seven = renderSingleNote (sr, 57, 0.9f, 1.0, 1.0, open);
+        const double rms7 = windowRms (seven, 0.2, 0.9, sr);
+        const double diffDb = 20.0 * std::log10 (rms7 / rms1);
+        expect (std::abs (diffDb) < 3.0, "1 vs 7 voices level difference " + juce::String (diffDb, 2) + " dB");
+
+        // Spread start phases: the 7 saws must not stack into one coherent spike.
+        const float peak1 = one.getMagnitude (0, one.getNumSamples());
+        const float peak7 = seven.getMagnitude (0, seven.getNumSamples());
+        expect (peak7 < 2.5f * peak1, "7-voice peak " + juce::String (peak7) + " vs 1-voice " + juce::String (peak1));
+
+        // The factory supersaw preset plays the reference hook below 0 dBFS.
+        const auto supersaw = nominalgain::dsp::SynthParameters::tranceSupersaw();
+        float presetPeak = 0.0f;
+        for (const int note : { 67, 69, 70, 69 })
+        {
+            const auto b = renderSingleNote (sr, note, 1.0f, 0.36, 1.5, supersaw);
+            presetPeak = std::max (presetPeak, b.getMagnitude (0, b.getNumSamples()));
+        }
+        expect (presetPeak > 0.02f && presetPeak <= 1.0f, "Trance Supersaw peak " + juce::String (presetPeak));
+    }
+
+    void testStereoDelayEchoTiming()
+    {
+        beginTest ("Delay: ping-pong echoes appear at the tempo-synced time (L first, then R)");
+
+        constexpr double sr = 48000.0;
+        auto params = nominalgain::dsp::SynthParameters::referencePluck();
+        params.tempoBpm = 120.0f; // quarter = 0.5 s
+        params.delayDivision = nominalgain::dsp::DelayDivision::quarter;
+        params.delayFeedback = 0.4f;
+        params.delayMix = 0.5f;
+
+        params.delayEnabled = false;
+        const auto dry = renderSingleNote (sr, 69, 0.9f, 0.05, 1.4, params);
+        params.delayEnabled = true;
+        const auto wet = renderSingleNote (sr, 69, 0.9f, 0.05, 1.4, params);
+
+        // The delay only adds to the dry signal: subtract the dry render to get the echoes alone.
+        juce::AudioBuffer<float> echoes (wet);
+        for (int ch = 0; ch < 2; ++ch)
+            echoes.addFrom (ch, 0, dry, ch, 0, dry.getNumSamples(), -1.0f);
+
+        const double beforeEcho = windowEnergy (echoes, 0, 0.0, 0.45, sr) + windowEnergy (echoes, 1, 0.0, 0.45, sr);
+        const double firstLeft = windowEnergy (echoes, 0, 0.5, 0.65, sr);
+        const double firstRight = windowEnergy (echoes, 1, 0.5, 0.65, sr);
+        const double secondRight = windowEnergy (echoes, 1, 1.0, 1.15, sr);
+        const double dryTail = windowEnergy (dry, 0, 0.5, 1.4, sr);
+
+        expect (beforeEcho < 1.0e-12, "No echo before the delay time, energy " + juce::String (beforeEcho));
+        expect (firstLeft > 1.0e-5, "First echo expected on L at 0.5 s, energy " + juce::String (firstLeft));
+        expect (firstRight < 0.01 * firstLeft, "First echo should be on L only");
+        expect (secondRight > 1.0e-6 && secondRight < firstLeft,
+                "Second (fed-back) echo expected on R at 1.0 s, energy " + juce::String (secondRight));
+        expect (dryTail < 1.0e-9, "The dry note must have decayed before the echoes");
+
+        float peak = wet.getMagnitude (0, wet.getNumSamples());
+        expect (peak <= 1.0f, "Delay peak exceeded 0 dBFS");
+    }
+
+    void testDelayToggleOffLetsTailRingOut()
+    {
+        beginTest ("Delay: switching it off mid-note does not click and the echo tail rings out");
+
+        constexpr double sr = 48000.0;
+        auto on = nominalgain::dsp::SynthParameters::referencePluck();
+        on.ampSustain = 0.5f;
+        on.tempoBpm = 120.0f;
+        on.delayDivision = nominalgain::dsp::DelayDivision::quarter;
+        on.delayFeedback = 0.5f;
+        on.delayMix = 0.5f;
+        on.delayEnabled = true;
+        auto off = on;
+        off.delayEnabled = false;
+
+        // Note held 0..0.7 s, delay switched off at 0.6 s while note and echoes sound.
+        const auto toggled = renderWithParameterChange (sr, 57, 0.7, 2.0, on, 0.6, off);
+        const auto neverOn = renderWithParameterChange (sr, 57, 0.7, 2.0, off, 0.0, off);
+
+        bool finite = true;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < toggled.getNumSamples(); ++i)
+                finite = finite && std::isfinite (toggled.getSample (ch, i));
+        expect (finite);
+
+        const float deltaBefore = maxSampleDelta (toggled, 0.45, 0.58, sr);
+        const float deltaAtToggle = maxSampleDelta (toggled, 0.58, 0.68, sr);
+        expect (deltaAtToggle < 0.25f && deltaAtToggle <= deltaBefore * 1.25f + 0.01f,
+                "Toggle must not click: delta " + juce::String (deltaAtToggle) + " vs " + juce::String (deltaBefore));
+
+        // After the note has fully released (~0.8 s) only the delay tail can sound.
+        const double tail = windowEnergy (toggled, 0, 0.9, 1.4, sr) + windowEnergy (toggled, 1, 0.9, 1.4, sr);
+        const double dryTail = windowEnergy (neverOn, 0, 0.9, 1.4, sr) + windowEnergy (neverOn, 1, 0.9, 1.4, sr);
+        expect (dryTail < 1.0e-10, "Without delay the window must be silent");
+        expect (tail > 1.0e-6, "Delay tail must keep ringing after switching off, energy " + juce::String (tail));
+    }
+
+    void testSidechainDucksOnTheBeat()
+    {
+        beginTest ("Sidechain: ducks near each beat onset vs mid-beat, smoothly, locked to BPM");
+
+        constexpr double sr = 48000.0;
+        auto params = nominalgain::dsp::SynthParameters::openSaw(); // sustained, steady level
+        params.tempoBpm = 120.0f; // beats at 0, 0.5, 1.0, ...
+        params.sidechainDepth = 0.6f;
+
+        params.sidechainEnabled = false;
+        const auto dry = renderSingleNote (sr, 57, 0.9f, 2.0, 2.0, params);
+        params.sidechainEnabled = true;
+        const auto ducked = renderSingleNote (sr, 57, 0.9f, 2.0, 2.0, params);
+
+        for (int beat = 1; beat <= 3; ++beat)
+        {
+            const double t0 = 0.5 * beat;
+            const double onset = windowRms (ducked, t0 + 0.008, t0 + 0.04, sr) / windowRms (dry, t0 + 0.008, t0 + 0.04, sr);
+            const double mid = windowRms (ducked, t0 + 0.32, t0 + 0.45, sr) / windowRms (dry, t0 + 0.32, t0 + 0.45, sr);
+            expect (onset < 0.6 * mid, "Beat " + juce::String (beat) + ": onset gain " + juce::String (onset, 3)
+                                           + " should be well below mid-beat gain " + juce::String (mid, 3));
+            expect (mid > 0.95, "Mid-beat should have recovered, gain " + juce::String (mid, 3));
+        }
+
+        // The sidechain is a pure gain: its per-sample change must stay tiny (no clicks).
+        float maxGainStep = 0.0f;
+        float previousGain = 1.0f;
+        bool havePrevious = false;
+        for (int i = 0; i < dry.getNumSamples(); ++i)
+        {
+            const float d = dry.getSample (0, i);
+            if (std::abs (d) < 0.05f)
+            {
+                havePrevious = false;
+                continue;
+            }
+            const float gain = ducked.getSample (0, i) / d;
+            if (havePrevious)
+                maxGainStep = std::max (maxGainStep, std::abs (gain - previousGain));
+            previousGain = gain;
+            havePrevious = true;
+        }
+        expect (maxGainStep < 0.02f, "Sidechain gain jumps by " + juce::String (maxGainStep) + " per sample");
     }
 };
 

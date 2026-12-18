@@ -28,12 +28,12 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     waveformLabel.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (waveformLabel);
 
-    filterTypeLabel.setText ("Filter", juce::dontSendNotification);
+    filterTypeLabel.setText ("Type", juce::dontSendNotification);
     filterTypeLabel.setColour (juce::Label::textColourId, kTextSecondary);
     filterTypeLabel.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (filterTypeLabel);
 
-    for (auto* btn : { &referencePluckButton, &openSawButton })
+    for (auto* btn : { &referencePluckButton, &openSawButton, &tranceSupersawButton })
     {
         btn->setColour (juce::TextButton::buttonColourId, kPanelColour);
         btn->setColour (juce::TextButton::textColourOffId, kTextPrimary);
@@ -68,6 +68,9 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
 
     referencePluckButton.onClick = [this] { audioProcessor.applyPreset (0); };
     openSawButton.onClick = [this] { audioProcessor.applyPreset (1); };
+    tranceSupersawButton.onClick = [this] { audioProcessor.applyPreset (2); };
+    referencePluckButton.setTooltip ("Measured target (PROJECT.md 3.1): single saw pluck, dry");
+    tranceSupersawButton.setTooltip ("Listening target (PROJECT.md 3.2): 7-voice supersaw, dotted-1/8 delay, reverb");
 
     configureSlider (cutoffSlider, cutoffLabel, "Cutoff");
     configureSlider (resonanceSlider, resonanceLabel, "Resonance");
@@ -87,12 +90,33 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
 
     configureSlider (reverbMixSlider, reverbMixLabel, "Mix");
     configureSlider (reverbSizeSlider, reverbSizeLabel, "Size");
-    reverbEnabledLabel.setText ("Reverb", juce::dontSendNotification);
-    reverbEnabledLabel.setColour (juce::Label::textColourId, kTextSecondary);
-    reverbEnabledLabel.setFont (juce::FontOptions (12.0f));
-    addAndMakeVisible (reverbEnabledLabel);
+    configureSlider (reverbLowCutSlider, reverbLowCutLabel, "Low Cut");
+    configureLabel (reverbEnabledLabel, "Reverb");
 
-    for (auto* toggle : { &reverbEnabledButton, &loopButton })
+    configureSlider (unisonVoicesSlider, unisonVoicesLabel, "Voices");
+    configureSlider (unisonDetuneSlider, unisonDetuneLabel, "Detune");
+    configureSlider (stereoSpreadSlider, stereoSpreadLabel, "Spread");
+    configureSlider (midLayerSlider, midLayerLabel, "Mid Layer");
+    midLayerSlider.setTooltip ("Square one octave up, for upper-mid bite");
+
+    configureLabel (delayEnabledLabel, "Delay");
+    configureLabel (delayDivisionLabel, "Time");
+    configureComboBox (delayDivisionBox, { "1/8", "3/16 (dotted 1/8)", "1/4" });
+    configureSlider (delayFeedbackSlider, delayFeedbackLabel, "Feedback");
+    configureSlider (delayMixSlider, delayMixLabel, "Mix");
+
+    configureLabel (sidechainEnabledLabel, "Duck 4/4");
+    configureSlider (sidechainDepthSlider, sidechainDepthLabel, "Depth");
+
+    configureLabel (tempoSourceLabel, "Source");
+    configureComboBox (tempoSourceBox, { "Auto", "Manual" });
+    tempoSourceBox.setTooltip ("Auto: host tempo, else the Piano Roll pattern's BPM, else the manual BPM");
+    configureSlider (tempoSlider, tempoLabel, "BPM");
+    tempoStatusLabel.setColour (juce::Label::textColourId, kTextSecondary);
+    tempoStatusLabel.setFont (juce::FontOptions (12.0f));
+    addAndMakeVisible (tempoStatusLabel);
+
+    for (auto* toggle : { &reverbEnabledButton, &delayEnabledButton, &sidechainEnabledButton, &loopButton })
     {
         toggle->setColour (juce::ToggleButton::textColourId, kTextPrimary);
         toggle->setColour (juce::ToggleButton::tickColourId, kAccentColour);
@@ -178,6 +202,32 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
         apvts, "reverbMix", reverbMixSlider);
     reverbSizeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         apvts, "reverbSize", reverbSizeSlider);
+    reverbLowCutAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "reverbLowCut", reverbLowCutSlider);
+    unisonVoicesAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "unisonVoices", unisonVoicesSlider);
+    unisonDetuneAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "unisonDetune", unisonDetuneSlider);
+    stereoSpreadAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "stereoSpread", stereoSpreadSlider);
+    midLayerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "midLayerMix", midLayerSlider);
+    delayEnabledAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        apvts, "delayEnabled", delayEnabledButton);
+    delayDivisionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+        apvts, "delayDivision", delayDivisionBox);
+    delayFeedbackAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "delayFeedback", delayFeedbackSlider);
+    delayMixAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "delayMix", delayMixSlider);
+    sidechainEnabledAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        apvts, "sidechainEnabled", sidechainEnabledButton);
+    sidechainDepthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "sidechainDepth", sidechainDepthSlider);
+    tempoSourceAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+        apvts, "tempoSource", tempoSourceBox);
+    tempoAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        apvts, "tempo", tempoSlider);
 
     octaveBadge.setColour (juce::Label::textColourId, kTextSecondary);
     octaveBadge.setFont (juce::FontOptions (12.0f));
@@ -293,6 +343,14 @@ void NominalGainAudioProcessorEditor::configureSlider (juce::Slider& slider, juc
     addAndMakeVisible (label);
 }
 
+void NominalGainAudioProcessorEditor::configureLabel (juce::Label& label, const juce::String& text)
+{
+    label.setText (text, juce::dontSendNotification);
+    label.setColour (juce::Label::textColourId, kTextSecondary);
+    label.setFont (juce::FontOptions (12.0f));
+    addAndMakeVisible (label);
+}
+
 void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (kBgColour);
@@ -316,11 +374,11 @@ void NominalGainAudioProcessorEditor::paint (juce::Graphics& g)
         g.drawRoundedRectangle (panel, 8.0f, 1.0f);
     };
 
-    static const char* const titles[kNumColumns] = { "OSCILLATOR & FILTER", "FILTER ENVELOPE",
-                                                     "AMP ENVELOPE & OUTPUT", "REVERB" };
-    for (int i = 0; i < kNumColumns && ! showingPianoRoll; ++i)
+    static const char* const titles[kNumPanels] = { "OSCILLATOR", "FILTER", "FILTER ENVELOPE", "AMP ENVELOPE & OUTPUT",
+                                                    "REVERB", "DELAY", "SIDECHAIN", "TEMPO" };
+    for (int i = 0; i < kNumPanels && ! showingPianoRoll; ++i)
     {
-        const auto col = getColumnArea (i).toFloat();
+        const auto col = getPanelArea (i).toFloat();
         drawPanel (col);
         g.setColour (kTextPrimary);
         g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
@@ -355,12 +413,19 @@ juce::Rectangle<int> NominalGainAudioProcessorEditor::getContentArea() const
     return area.withTrimmedTop (60).reduced (16, 4);
 }
 
-juce::Rectangle<int> NominalGainAudioProcessorEditor::getColumnArea (int index) const
+juce::Rectangle<int> NominalGainAudioProcessorEditor::getPanelArea (int index) const
 {
+    // Two rows of four panels: sound sources on top (5 control rows), FX + tempo below (4 rows).
     const auto content = getContentArea();
     constexpr int gap = 12;
     const int colWidth = (content.getWidth() - (kNumColumns - 1) * gap) / kNumColumns;
-    return content.withX (content.getX() + index * (colWidth + gap)).withWidth (colWidth);
+    const int topHeight = (content.getHeight() - gap) * 5 / 9;
+
+    const int row = index / kNumColumns;
+    const int col = index % kNumColumns;
+    auto rowArea = row == 0 ? content.withHeight (topHeight)
+                            : content.withTrimmedTop (topHeight + gap);
+    return rowArea.withX (content.getX() + col * (colWidth + gap)).withWidth (colWidth);
 }
 
 juce::Rectangle<int> NominalGainAudioProcessorEditor::getPlayerBarArea() const
@@ -379,10 +444,11 @@ juce::Rectangle<int> NominalGainAudioProcessorEditor::getChordBarArea() const
 
 void NominalGainAudioProcessorEditor::resized()
 {
-    referencePluckButton.setBounds (190, 10, 130, 26);
-    openSawButton.setBounds (328, 10, 96, 26);
+    referencePluckButton.setBounds (180, 10, 124, 26);
+    openSawButton.setBounds (310, 10, 84, 26);
+    tranceSupersawButton.setBounds (400, 10, 130, 26);
 
-    const int toggleX = getWidth() / 2 - 60;
+    const int toggleX = getWidth() - 240 - 16 - 176;
     synthViewButton.setBounds (toggleX, 10, 80, 26);
     pianoRollViewButton.setBounds (toggleX + 80, 10, 96, 26);
     pianoRoll->setBounds (getContentArea());
@@ -420,13 +486,12 @@ void NominalGainAudioProcessorEditor::resized()
     chordBar.removeFromRight (10);
     progressionLabel.setBounds (chordBar.removeFromRight (180));
 
-    auto col1 = getColumnArea (0).reduced (12, 10);
-    auto col2 = getColumnArea (1).reduced (12, 10);
-    auto col3 = getColumnArea (2).reduced (12, 10);
-    auto col4 = getColumnArea (3).reduced (12, 10);
-
-    for (auto* col : { &col1, &col2, &col3, &col4 })
-        col->removeFromTop (24);
+    std::array<juce::Rectangle<int>, kNumPanels> panels;
+    for (int i = 0; i < kNumPanels; ++i)
+    {
+        panels[(size_t) i] = getPanelArea (i).reduced (12, 10);
+        panels[(size_t) i].removeFromTop (24);
+    }
 
     auto placeRow = [] (juce::Rectangle<int>& col, juce::Label& lbl, juce::Component& comp)
     {
@@ -436,36 +501,63 @@ void NominalGainAudioProcessorEditor::resized()
         col.removeFromTop (8);
     };
 
-    auto comboRow = col1.removeFromTop (26);
-    const int half = (comboRow.getWidth() - 8) / 2;
-    auto wavePart = comboRow.withWidth (half);
-    waveformLabel.setBounds (wavePart.removeFromLeft (40));
-    waveformBox.setBounds (wavePart);
+    auto& osc = panels[0];
+    placeRow (osc, waveformLabel, waveformBox);
+    placeRow (osc, unisonVoicesLabel, unisonVoicesSlider);
+    placeRow (osc, unisonDetuneLabel, unisonDetuneSlider);
+    placeRow (osc, stereoSpreadLabel, stereoSpreadSlider);
+    placeRow (osc, midLayerLabel, midLayerSlider);
 
-    auto filterPart = comboRow.withLeft (comboRow.getX() + half + 8);
-    filterTypeLabel.setBounds (filterPart.removeFromLeft (38));
-    filterTypeBox.setBounds (filterPart);
-    col1.removeFromTop (10);
+    auto& filter = panels[1];
+    placeRow (filter, filterTypeLabel, filterTypeBox);
+    placeRow (filter, cutoffLabel, cutoffSlider);
+    placeRow (filter, resonanceLabel, resonanceSlider);
+    placeRow (filter, filterEnvAmountLabel, filterEnvAmountSlider);
+    placeRow (filter, velocityToFilterLabel, velocityToFilterSlider);
 
-    placeRow (col1, cutoffLabel, cutoffSlider);
-    placeRow (col1, resonanceLabel, resonanceSlider);
-    placeRow (col1, filterEnvAmountLabel, filterEnvAmountSlider);
-    placeRow (col1, velocityToFilterLabel, velocityToFilterSlider);
+    auto& filterEnv = panels[2];
+    placeRow (filterEnv, filterAttackLabel, filterAttackSlider);
+    placeRow (filterEnv, filterDecayLabel, filterDecaySlider);
+    placeRow (filterEnv, filterSustainLabel, filterSustainSlider);
+    placeRow (filterEnv, filterReleaseLabel, filterReleaseSlider);
 
-    placeRow (col2, filterAttackLabel, filterAttackSlider);
-    placeRow (col2, filterDecayLabel, filterDecaySlider);
-    placeRow (col2, filterSustainLabel, filterSustainSlider);
-    placeRow (col2, filterReleaseLabel, filterReleaseSlider);
+    auto& amp = panels[3];
+    placeRow (amp, ampAttackLabel, ampAttackSlider);
+    placeRow (amp, ampDecayLabel, ampDecaySlider);
+    placeRow (amp, ampSustainLabel, ampSustainSlider);
+    placeRow (amp, ampReleaseLabel, ampReleaseSlider);
+    placeRow (amp, outputGainLabel, outputGainSlider);
 
-    placeRow (col3, ampAttackLabel, ampAttackSlider);
-    placeRow (col3, ampDecayLabel, ampDecaySlider);
-    placeRow (col3, ampSustainLabel, ampSustainSlider);
-    placeRow (col3, ampReleaseLabel, ampReleaseSlider);
-    placeRow (col3, outputGainLabel, outputGainSlider);
+    auto& rev = panels[4];
+    placeRow (rev, reverbEnabledLabel, reverbEnabledButton);
+    placeRow (rev, reverbMixLabel, reverbMixSlider);
+    placeRow (rev, reverbSizeLabel, reverbSizeSlider);
+    placeRow (rev, reverbLowCutLabel, reverbLowCutSlider);
 
-    placeRow (col4, reverbEnabledLabel, reverbEnabledButton);
-    placeRow (col4, reverbMixLabel, reverbMixSlider);
-    placeRow (col4, reverbSizeLabel, reverbSizeSlider);
+    auto& delay = panels[5];
+    placeRow (delay, delayEnabledLabel, delayEnabledButton);
+    placeRow (delay, delayDivisionLabel, delayDivisionBox);
+    placeRow (delay, delayFeedbackLabel, delayFeedbackSlider);
+    placeRow (delay, delayMixLabel, delayMixSlider);
+
+    auto& sidechain = panels[6];
+    placeRow (sidechain, sidechainEnabledLabel, sidechainEnabledButton);
+    placeRow (sidechain, sidechainDepthLabel, sidechainDepthSlider);
+
+    auto& tempo = panels[7];
+    placeRow (tempo, tempoSourceLabel, tempoSourceBox);
+    placeRow (tempo, tempoLabel, tempoSlider);
+    tempoStatusLabel.setBounds (tempo.removeFromTop (28));
+}
+
+void NominalGainAudioProcessorEditor::updateTempoStatus()
+{
+    using Origin = NominalGainAudioProcessor::TempoOrigin;
+    const auto origin = audioProcessor.getEffectiveTempoOrigin();
+    const char* from = origin == Origin::host ? "host" : origin == Origin::pattern ? "pattern" : "manual";
+    tempoStatusLabel.setText ("Using " + juce::String (audioProcessor.getEffectiveTempoBpm(), 1)
+                                  + " BPM (" + from + ")",
+                              juce::dontSendNotification);
 }
 
 void NominalGainAudioProcessorEditor::launchMidiFileChooser()
@@ -532,7 +624,8 @@ void NominalGainAudioProcessorEditor::launchWavRenderChooser()
             renderInProgress.store (true, std::memory_order_release);
             updatePlayerControls();
 
-            const auto params = audioProcessor.getParametersSnapshot();
+            auto params = audioProcessor.getParametersSnapshot();
+            params.tempoBpm = static_cast<float> (audioProcessor.getEffectiveTempoBpm());
             const double sampleRate = audioProcessor.getActiveSampleRate();
             juce::Component::SafePointer<NominalGainAudioProcessorEditor> safeThis (this);
 
@@ -693,6 +786,8 @@ void NominalGainAudioProcessorEditor::timerCallback()
     }
 
     updatePlayerControls();
+    if (! showingPianoRoll)
+        updateTempoStatus();
 
     if (! hasKeyboardFocus (true))
     {
@@ -764,6 +859,13 @@ std::vector<juce::Component*> NominalGainAudioProcessorEditor::getSynthViewCompo
              &ampAttackSlider, &ampDecaySlider, &ampSustainSlider, &ampReleaseSlider, &outputGainSlider,
              &reverbEnabledButton, &reverbMixSlider, &reverbSizeSlider,
              &reverbEnabledLabel, &reverbMixLabel, &reverbSizeLabel,
+             &reverbLowCutSlider, &reverbLowCutLabel,
+             &unisonVoicesSlider, &unisonDetuneSlider, &stereoSpreadSlider, &midLayerSlider,
+             &unisonVoicesLabel, &unisonDetuneLabel, &stereoSpreadLabel, &midLayerLabel,
+             &delayEnabledButton, &delayDivisionBox, &delayFeedbackSlider, &delayMixSlider,
+             &delayEnabledLabel, &delayDivisionLabel, &delayFeedbackLabel, &delayMixLabel,
+             &sidechainEnabledButton, &sidechainDepthSlider, &sidechainEnabledLabel, &sidechainDepthLabel,
+             &tempoSourceBox, &tempoSlider, &tempoSourceLabel, &tempoLabel, &tempoStatusLabel,
              &cutoffLabel, &resonanceLabel, &filterEnvAmountLabel, &velocityToFilterLabel,
              &filterAttackLabel, &filterDecayLabel, &filterSustainLabel, &filterReleaseLabel,
              &ampAttackLabel, &ampDecayLabel, &ampSustainLabel, &ampReleaseLabel, &outputGainLabel };

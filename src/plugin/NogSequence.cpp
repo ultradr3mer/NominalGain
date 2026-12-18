@@ -11,6 +11,7 @@ namespace nominalgain::plugin
 namespace
 {
 
+using nominalgain::dsp::DelayDivision;
 using nominalgain::dsp::FilterType;
 using nominalgain::dsp::SynthParameters;
 using nominalgain::dsp::TimedMidiEvent;
@@ -47,6 +48,35 @@ float readParam (const juce::var& obj, const char* key, float fallback, float lo
 }
 
 /** Float -> double without binary noise in the JSON (0.22f -> 0.22, not 0.2199999988). */
+const char* delayDivisionToString (DelayDivision d) noexcept
+{
+    switch (d)
+    {
+        case DelayDivision::eighth:  return "1/8";
+        case DelayDivision::quarter: return "1/4";
+        case DelayDivision::dottedEighth: break;
+    }
+    return "3/16";
+}
+
+DelayDivision delayDivisionFromVar (const juce::var& v, DelayDivision fallback)
+{
+    if (v.isString())
+    {
+        const auto text = v.toString().trim().toLowerCase();
+        if (text == "1/8")
+            return DelayDivision::eighth;
+        if (text == "1/4")
+            return DelayDivision::quarter;
+        if (text == "3/16" || text == "1/8d" || text == "1/8.")
+            return DelayDivision::dottedEighth;
+        return fallback;
+    }
+    if (v.isInt() || v.isInt64() || v.isDouble())
+        return static_cast<DelayDivision> (juce::jlimit (0, 2, static_cast<int> (v)));
+    return fallback;
+}
+
 double tidyFloat (float value) noexcept
 {
     return std::round (static_cast<double> (value) * 1.0e6) / 1.0e6;
@@ -212,6 +242,17 @@ juce::var NogSequence::synthParametersToVar (const SynthParameters& p)
     obj->setProperty ("reverbMix", tidyFloat (p.reverbMix));
     obj->setProperty ("reverbSize", tidyFloat (p.reverbSize));
     obj->setProperty ("outputGain", tidyFloat (p.outputGainDb));
+    obj->setProperty ("unisonVoices", p.unisonVoices);
+    obj->setProperty ("unisonDetune", tidyFloat (p.unisonDetune));
+    obj->setProperty ("stereoSpread", tidyFloat (p.stereoSpread));
+    obj->setProperty ("midLayerMix", tidyFloat (p.midLayerMix));
+    obj->setProperty ("reverbLowCut", tidyFloat (p.reverbLowCutHz));
+    obj->setProperty ("delayEnabled", p.delayEnabled);
+    obj->setProperty ("delayDivision", delayDivisionToString (p.delayDivision));
+    obj->setProperty ("delayFeedback", tidyFloat (p.delayFeedback));
+    obj->setProperty ("delayMix", tidyFloat (p.delayMix));
+    obj->setProperty ("sidechainEnabled", p.sidechainEnabled);
+    obj->setProperty ("sidechainDepth", tidyFloat (p.sidechainDepth));
     return juce::var (obj);
 }
 
@@ -250,6 +291,17 @@ SynthParameters NogSequence::synthParametersFromVar (const juce::var& json)
     p.reverbMix = readParam (json, "reverbMix", p.reverbMix, 0.0f, 1.0f);
     p.reverbSize = readParam (json, "reverbSize", p.reverbSize, 0.0f, 1.0f);
     p.outputGainDb = readParam (json, "outputGain", p.outputGainDb, -60.0f, 6.0f);
+    p.unisonVoices = juce::jlimit (1, 7, readInt (json, "unisonVoices", p.unisonVoices));
+    p.unisonDetune = readParam (json, "unisonDetune", p.unisonDetune, 0.0f, 1.0f);
+    p.stereoSpread = readParam (json, "stereoSpread", p.stereoSpread, 0.0f, 1.0f);
+    p.midLayerMix = readParam (json, "midLayerMix", p.midLayerMix, 0.0f, 1.0f);
+    p.reverbLowCutHz = readParam (json, "reverbLowCut", p.reverbLowCutHz, 20.0f, 1000.0f);
+    p.delayEnabled = readDouble (json, "delayEnabled", p.delayEnabled ? 1.0 : 0.0) >= 0.5;
+    p.delayDivision = delayDivisionFromVar (json["delayDivision"], p.delayDivision);
+    p.delayFeedback = readParam (json, "delayFeedback", p.delayFeedback, 0.0f, 0.85f);
+    p.delayMix = readParam (json, "delayMix", p.delayMix, 0.0f, 1.0f);
+    p.sidechainEnabled = readDouble (json, "sidechainEnabled", p.sidechainEnabled ? 1.0 : 0.0) >= 0.5;
+    p.sidechainDepth = readParam (json, "sidechainDepth", p.sidechainDepth, 0.0f, 0.85f);
     return p;
 }
 

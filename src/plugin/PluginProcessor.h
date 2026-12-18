@@ -39,6 +39,9 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    /** Factory presets: 0 = Reference Pluck, 1 = Open Saw, 2 = Trance Supersaw. */
+    static constexpr int kNumFactoryPresets = 3;
+    static nominalgain::dsp::SynthParameters getFactoryPreset (int index) noexcept;
     void applyPreset (int index);
     void applySynthParameters (const nominalgain::dsp::SynthParameters& params);
 
@@ -55,6 +58,15 @@ public:
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
     nominalgain::plugin::MidiFilePlayer& getMidiFilePlayer() noexcept { return midiFilePlayer; }
     nominalgain::dsp::SynthParameters getParametersSnapshot() const noexcept { return readParametersFromAtomics(); }
+
+    /**
+     * Tempo used by delay and sidechain. "Auto" source: the host's BPM if it reports one, else the
+     * Piano Roll pattern's BPM while it is the player's sequence, else the manual "tempo" parameter.
+     * "Manual" source: always the "tempo" parameter. Safe from any thread.
+     */
+    double getEffectiveTempoBpm() const noexcept;
+    enum class TempoOrigin { manual, host, pattern };
+    TempoOrigin getEffectiveTempoOrigin() const noexcept;
     double getActiveSampleRate() const noexcept { return getSampleRate() > 0.0 ? getSampleRate() : 48000.0; }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -69,7 +81,9 @@ private:
     nominalgain::dsp::SynthEngine synthEngine;
     nominalgain::plugin::NogSequence nogSequence;
     juce::String nogName { "Untitled.nog" };
-    std::uint64_t nogPlayerVersion { 0 };
+    std::atomic<std::uint64_t> nogPlayerVersion { 0 };
+    std::atomic<double> nogBpm { nominalgain::plugin::NogSequence::kDefaultBpm };
+    std::atomic<double> lastHostBpm { 0.0 }; // 0 = host reports no tempo (e.g. standalone)
     int currentProgramIndex { 0 };
 
     std::atomic<float>* waveformParam { nullptr };
@@ -90,6 +104,19 @@ private:
     std::atomic<float>* reverbMixParam { nullptr };
     std::atomic<float>* reverbSizeParam { nullptr };
     std::atomic<float>* outputGainParam { nullptr };
+    std::atomic<float>* unisonVoicesParam { nullptr };
+    std::atomic<float>* unisonDetuneParam { nullptr };
+    std::atomic<float>* stereoSpreadParam { nullptr };
+    std::atomic<float>* midLayerMixParam { nullptr };
+    std::atomic<float>* reverbLowCutParam { nullptr };
+    std::atomic<float>* delayEnabledParam { nullptr };
+    std::atomic<float>* delayDivisionParam { nullptr };
+    std::atomic<float>* delayFeedbackParam { nullptr };
+    std::atomic<float>* delayMixParam { nullptr };
+    std::atomic<float>* sidechainEnabledParam { nullptr };
+    std::atomic<float>* sidechainDepthParam { nullptr };
+    std::atomic<float>* tempoParam { nullptr };
+    std::atomic<float>* tempoSourceParam { nullptr };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NominalGainAudioProcessor)
 };
