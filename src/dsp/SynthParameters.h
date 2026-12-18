@@ -145,30 +145,30 @@ struct SynthParameters
         return p;
     }
 
-    /** Direct, grinding pluck: tight 3-voice detune, post-filter drive, minimal room, no delay wash. */
+    /** Direct, grinding pluck: dry/narrow 3-voice tight detune, post-filter drive, sustained gate so note lengths read clearly. */
     static constexpr SynthParameters hardPluck() noexcept
     {
         SynthParameters p;
         p.waveform = Waveform::saw;
         p.filterType = FilterType::ladder;
-        p.cutoffHz = 1250.0f;
-        p.resonance = 0.28f;
-        p.filterEnvOctaves = 3.5f;
+        p.cutoffHz = 1500.0f;
+        p.resonance = 0.35f;
+        p.filterEnvOctaves = 3.0f;
         p.velocityToFilter = 0.35f;
         p.drive = 0.55f;
         p.unisonVoices = 3;
-        p.unisonDetune = 0.16f;
-        p.stereoSpread = 0.32f;
-        p.midLayerMix = 0.12f;
+        p.unisonDetune = 0.10f;
+        p.stereoSpread = 0.12f;
+        p.midLayerMix = 0.0f;
         p.filterAttackMs = 1.5f;
-        p.filterDecayMs = 135.0f;
-        p.filterSustain = 0.08f;
-        p.filterReleaseMs = 70.0f;
+        p.filterDecayMs = 110.0f;
+        p.filterSustain = 0.25f;
+        p.filterReleaseMs = 35.0f;
         p.ampAttackMs = 1.5f;
-        p.ampDecayMs = 175.0f;
-        p.ampSustain = 0.04f;
-        p.ampReleaseMs = 55.0f;
-        p.reverbEnabled = true;
+        p.ampDecayMs = 180.0f;
+        p.ampSustain = 0.45f;
+        p.ampReleaseMs = 30.0f;
+        p.reverbEnabled = false;
         p.reverbMix = 0.08f;
         p.reverbSize = 0.28f;
         p.reverbLowCutHz = 300.0f;
