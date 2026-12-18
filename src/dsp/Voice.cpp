@@ -289,13 +289,19 @@ void Voice::renderAndAdd (juce::AudioBuffer<float>& outputBuffer,
 
             if (drive > 1.0e-5f)
             {
+                // tanh(g x) / tanh(g) keeps full-scale at full-scale but has a small-signal gain of
+                // g / tanh(g) (~1.31 even at g = 1). Below kDriveFadeIn the shaper is crossfaded in
+                // from the dry signal so Drive leaving 0 is continuous (no level jump / click).
+                constexpr float kDriveFadeIn = 0.1f;
                 const float clampedDrive = juce::jlimit (0.0f, 1.0f, drive);
                 const float satGain = 1.0f + clampedDrive * 6.0f;
                 const float satNorm = 1.0f / std::tanh (satGain);
+                const float wet = std::min (1.0f, clampedDrive / kDriveFadeIn);
+                const float dry = 1.0f - wet;
                 for (int i = 0; i < chunk; ++i)
                 {
-                    left[i] = std::tanh (left[i] * satGain) * satNorm;
-                    right[i] = std::tanh (right[i] * satGain) * satNorm;
+                    left[i] = dry * left[i] + wet * std::tanh (left[i] * satGain) * satNorm;
+                    right[i] = dry * right[i] + wet * std::tanh (right[i] * satGain) * satNorm;
                 }
             }
 

@@ -82,8 +82,8 @@ Or click **Render WAV...** directly in the app's MIDI player bar to export the a
 
 The Synth view has two rows of panels: **Oscillator · Filter · Filter Envelope · Amp Envelope & Output** on top, **Reverb · Delay · Sidechain · Tempo** below.
 
-- **Presets (header):** *Reference Pluck* = the measured target of PROJECT.md §3.1 (one dry saw); *Open Saw* = test patch; *Trance Supersaw* = the §3.2 listening target (7 voices, detune 0.30, spread 0.80, dotted-1/8 delay into the reverb); *Hard Pluck* = direct, grinding pluck (3-voice tight detune 0.16, narrow spread 0.32, post-filter `Drive` 0.55, minimal room, no delay wash). Presets never change the tempo.
-- **Filter:** `Ladder` (24 dB/oct) or `SVF` (12 dB/oct), cutoff, resonance, envelope amount, velocity → filter, and post-filter `Drive` (`tanh` saturation for harmonic grit).
+- **Presets (header):** *Reference Pluck* = the measured target of PROJECT.md §3.1 (one dry saw); *Open Saw* = test patch; *Trance Supersaw* = the §3.2 listening target (7 voices, detune 0.30, spread 0.80, dotted-1/8 delay into the reverb); *Hard Pluck* = direct, grinding pluck (3-voice tight detune 0.10, narrow spread 0.12, post-filter `Drive` 0.55, sustained gate, dry: no reverb, no delay). Presets never change the tempo.
+- **Filter:** `Ladder` (24 dB/oct) or `SVF` (12 dB/oct), cutoff, resonance, envelope amount, velocity → filter, and post-filter `Drive` (`tanh` saturation for harmonic grit; faded in over the first 0.1 so it leaves 0 without a level jump).
 - **Oscillator:** `Voices` 1–7 detuned copies of the saw, spread symmetrically (outermost ±50 cents at `Detune` 1) and panned across the stereo field by `Spread`; the level is compensated by 1/√N so changing the voice count keeps the loudness. `Mid Layer` adds a square one octave up for upper-mid bite.
 - **Reverb:** `Low Cut` (20–1000 Hz, default 200 Hz) is a high-pass on the reverb return only, so the low end stays dry and clean.
 - **Delay:** tempo-synced stereo ping-pong (`1/8`, `3/16` = dotted 1/8, `1/4`), feedback and mix. It feeds into the reverb. Switching it off fades its input in 15 ms and lets the echoes ring out.

@@ -190,6 +190,7 @@ public:
         testDelayToggleOffLetsTailRingOut();
         testSidechainDucksOnTheBeat();
         testDriveAndHardPluckPreset();
+        testDriveLeavesZeroContinuously();
     }
 
 private:
@@ -786,6 +787,22 @@ private:
             }
         }
         expect (peak > 0.02f && peak <= 1.0f, "Hard Pluck peak out of range: " + juce::String (peak));
+    }
+
+    void testDriveLeavesZeroContinuously()
+    {
+        beginTest ("Drive just above 0 keeps the level of Drive 0 (no jump when the smoother leaves 0)");
+
+        constexpr double sr = 48000.0;
+        auto clean = nominalgain::dsp::SynthParameters::openSaw();
+        clean.cutoffHz = 2500.0f;
+        auto tiny = clean;
+        tiny.drive = 0.002f;
+
+        const double rmsClean = windowRms (renderSingleNote (sr, 69, 0.9f, 0.5, 0.5, clean), 0.05, 0.45, sr);
+        const double rmsTiny = windowRms (renderSingleNote (sr, 69, 0.9f, 0.5, 0.5, tiny), 0.05, 0.45, sr);
+        expect (std::abs (rmsTiny / rmsClean - 1.0) < 0.02,
+                "RMS ratio drive 0.002 / drive 0 = " + juce::String (rmsTiny / rmsClean, 4));
     }
 };
 
