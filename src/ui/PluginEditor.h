@@ -9,6 +9,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "plugin/Chords.h"
 #include "plugin/PluginProcessor.h"
+#include "plugin/PresetFile.h"
 #include "ui/ChordKeyboardComponent.h"
 #include "ui/PianoRollComponent.h"
 
@@ -48,6 +49,12 @@ private:
     void setPadHeld (size_t padIndex, bool isDown, bool fromKey);
     juce::Rectangle<int> getChordBarArea() const;
 
+    // Presets: factory presets + user presets (*.ngpreset in PresetFile::getDefaultDirectory()).
+    void rebuildPresetMenu (int idToSelect);
+    void applySelectedPreset();
+    void launchSavePresetDialog();
+    void saveUserPreset (const juce::String& name, bool allowOverwrite);
+
     void launchMidiFileChooser();
     void launchWavRenderChooser();
     void updatePlayerControls();
@@ -80,10 +87,11 @@ private:
     bool showingPianoRoll { false };
     std::uint64_t lastShownSequenceVersion { 0 };
 
-    juce::TextButton referencePluckButton { "Reference Pluck" };
-    juce::TextButton openSawButton { "Open Saw" };
-    juce::TextButton tranceSupersawButton { "Trance Supersaw" };
-    juce::TextButton hardPluckButton { "Hard Pluck" };
+    static constexpr int kUserPresetIdBase = 1000; // combo item IDs: factory 1..N, user presets from here
+    juce::ComboBox presetBox;
+    juce::TextButton savePresetButton { "Save..." };
+    juce::Array<juce::File> userPresetFiles;
+    std::unique_ptr<juce::AlertWindow> savePresetWindow;
 
     // Oscillator: unison / supersaw
     juce::Slider unisonVoicesSlider;

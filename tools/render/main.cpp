@@ -42,7 +42,7 @@ void printUsage()
               << "  --tail <sec>                     Extra tail in seconds (default: auto from release/reverb)\n"
               << "  --out <file.wav>                 Output WAV path (default: renders/out.wav)\n"
               << "  --samplerate <hz>                Sample rate (default: 48000)\n"
-              << "  --preset <reference-pluck|open-saw|trance-supersaw|hard-pluck>\n"
+              << "  --preset <reference-pluck|open-saw|trance-supersaw|hard-pluck|wide-drive-lead>\n"
               << "                                   Base preset (default: reference-pluck)\n"
               << "  --waveform <saw|square>          Oscillator waveform\n"
               << "  --filter <ladder|svf>            Filter type\n"
@@ -133,6 +133,8 @@ bool parseArgs (int argc, char* argv[], RenderOptions& opts)
                 opts.params = nominalgain::dsp::SynthParameters::tranceSupersaw();
             else if (presetName == "hard-pluck")
                 opts.params = nominalgain::dsp::SynthParameters::hardPluck();
+            else if (presetName == "wide-drive-lead")
+                opts.params = nominalgain::dsp::SynthParameters::wideDriveLead();
             else
                 opts.params = nominalgain::dsp::SynthParameters::referencePluck();
         }

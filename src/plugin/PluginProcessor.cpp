@@ -308,6 +308,7 @@ nominalgain::dsp::SynthParameters NominalGainAudioProcessor::getFactoryPreset (i
         case 1:  return nominalgain::dsp::SynthParameters::openSaw();
         case 2:  return nominalgain::dsp::SynthParameters::tranceSupersaw();
         case 3:  return nominalgain::dsp::SynthParameters::hardPluck();
+        case 4:  return nominalgain::dsp::SynthParameters::wideDriveLead();
         default: return nominalgain::dsp::SynthParameters::referencePluck();
     }
 }
@@ -497,6 +498,7 @@ const juce::String NominalGainAudioProcessor::getProgramName (int index)
         case 1:  return "Open Saw";
         case 2:  return "Trance Supersaw";
         case 3:  return "Hard Pluck";
+        case 4:  return "Wide Drive Lead";
         default: return "Reference Pluck";
     }
 }

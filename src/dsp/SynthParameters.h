@@ -193,6 +193,44 @@ struct SynthParameters
         p.outputGainDb = -4.0f;
         return p;
     }
+
+    /** Wide, fully driven 4-voice lead with a slow filter swell (56 ms) and a bright, roomy reverb.
+        Set up by the developer in the UI (2026-12-18); modulation off. */
+    static constexpr SynthParameters wideDriveLead() noexcept
+    {
+        SynthParameters p;
+        p.waveform = Waveform::saw;
+        p.filterType = FilterType::ladder;
+        p.cutoffHz = 4920.0f;
+        p.resonance = 0.20f;
+        p.filterEnvOctaves = 4.75f;
+        p.velocityToFilter = 1.0f;
+        p.drive = 1.0f;
+        p.unisonVoices = 4;
+        p.unisonDetune = 0.30f;
+        p.stereoSpread = 0.64f;
+        p.midLayerMix = 0.23f;
+        p.filterAttackMs = 56.0f;
+        p.filterDecayMs = 122.0f;
+        p.filterSustain = 0.44f;
+        p.filterReleaseMs = 161.0f;
+        p.ampAttackMs = 5.0f;
+        p.ampDecayMs = 180.0f;
+        p.ampSustain = 0.45f;
+        p.ampReleaseMs = 30.0f;
+        p.reverbEnabled = true;
+        p.reverbMix = 0.40f;
+        p.reverbSize = 0.60f;
+        p.reverbLowCutHz = 42.0f;
+        p.delayEnabled = false;
+        p.delayDivision = DelayDivision::dottedEighth;
+        p.delayFeedback = 0.35f;
+        p.delayMix = 0.25f;
+        p.sidechainEnabled = false;
+        p.sidechainDepth = 0.85f;
+        p.outputGainDb = -9.5f;
+        return p;
+    }
 };
 
 } // namespace nominalgain::dsp

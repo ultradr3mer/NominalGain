@@ -39,8 +39,8 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    /** Factory presets: 0 = Reference Pluck, 1 = Open Saw, 2 = Trance Supersaw, 3 = Hard Pluck. */
-    static constexpr int kNumFactoryPresets = 4;
+    /** Factory presets: 0 = Reference Pluck, 1 = Open Saw, 2 = Trance Supersaw, 3 = Hard Pluck, 4 = Wide Drive Lead. */
+    static constexpr int kNumFactoryPresets = 5;
     static nominalgain::dsp::SynthParameters getFactoryPreset (int index) noexcept;
     void applyPreset (int index);
     void applySynthParameters (const nominalgain::dsp::SynthParameters& params);

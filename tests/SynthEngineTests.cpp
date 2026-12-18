@@ -221,6 +221,7 @@ public:
         testSidechainDucksOnTheBeat();
         testDriveAndHardPluckPreset();
         testDriveLeavesZeroContinuously();
+        testWideDriveLeadPresetSanity();
         testPitchEnvelopeDropsOntoNote();
         testModulationOffIsBitIdentical();
         testLfoWobblesPitchSmoothly();
@@ -821,6 +822,45 @@ private:
             }
         }
         expect (peak > 0.02f && peak <= 1.0f, "Hard Pluck peak out of range: " + juce::String (peak));
+    }
+
+    void testWideDriveLeadPresetSanity()
+    {
+        beginTest ("Wide Drive Lead: full drive, 4 voices, reverb: finite, wide, <= 0 dBFS even for a loud chord");
+
+        constexpr double sr = 48000.0;
+        const auto params = nominalgain::dsp::SynthParameters::wideDriveLead();
+        nominalgain::dsp::SynthEngine engine;
+        engine.setParameters (params);
+        engine.prepare (sr, 256);
+
+        juce::AudioBuffer<float> block (2, 256);
+        juce::MidiBuffer midi;
+        float peak = 0.0f;
+        double sideEnergy = 0.0;
+        bool finite = true;
+        for (int pos = 0; pos < static_cast<int> (2.0 * sr); pos += 256)
+        {
+            midi.clear();
+            if (pos == 0)
+                for (const int note : { 67, 70, 74 })
+                    midi.addEvent (juce::MidiMessage::noteOn (1, note, 1.0f), 0);
+            if (pos == static_cast<int> (0.75 * sr) / 256 * 256)
+                for (const int note : { 67, 70, 74 })
+                    midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+            engine.process (block, midi);
+            for (int i = 0; i < 256; ++i)
+            {
+                const float l = block.getSample (0, i);
+                const float r = block.getSample (1, i);
+                finite = finite && std::isfinite (l) && std::isfinite (r);
+                peak = std::max ({ peak, std::abs (l), std::abs (r) });
+                sideEnergy += static_cast<double> (l - r) * (l - r);
+            }
+        }
+        expect (finite);
+        expect (peak > 0.05f && peak <= 1.0f, "Wide Drive Lead peak out of range: " + juce::String (peak));
+        expect (sideEnergy > 1.0, "Spread 0.64 should give a wide (L != R) image");
     }
 
     void testDriveLeavesZeroContinuously()

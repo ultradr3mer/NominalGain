@@ -13,6 +13,8 @@ const juce::Colour kTextPrimary    { 0xffe8ecf2 };
 const juce::Colour kTextSecondary  { 0xff9aa3b2 };
 } // namespace
 
+using nominalgain::plugin::PresetFile;
+
 NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAudioProcessor& proc)
     : AudioProcessorEditor (&proc),
       audioProcessor (proc),
@@ -33,13 +35,16 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     filterTypeLabel.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (filterTypeLabel);
 
-    for (auto* btn : { &referencePluckButton, &openSawButton, &tranceSupersawButton, &hardPluckButton })
-    {
-        btn->setColour (juce::TextButton::buttonColourId, kPanelColour);
-        btn->setColour (juce::TextButton::textColourOffId, kTextPrimary);
-        btn->setWantsKeyboardFocus (false);
-        addAndMakeVisible (*btn);
-    }
+    configureComboBox (presetBox, {});
+    presetBox.setTooltip ("Factory presets, then your saved presets (" + PresetFile::getDefaultDirectory().getFullPathName() + ")");
+    presetBox.onChange = [this] { applySelectedPreset(); };
+    savePresetButton.setColour (juce::TextButton::buttonColourId, kPanelColour);
+    savePresetButton.setColour (juce::TextButton::textColourOffId, kTextPrimary);
+    savePresetButton.setWantsKeyboardFocus (false);
+    savePresetButton.setTooltip ("Save the current sound as a user preset");
+    savePresetButton.onClick = [this] { launchSavePresetDialog(); };
+    addAndMakeVisible (savePresetButton);
+    rebuildPresetMenu (audioProcessor.getCurrentProgram() + 1);
 
     // View toggle: Synth | Piano Roll
     for (auto* btn : { &synthViewButton, &pianoRollViewButton })
@@ -66,13 +71,6 @@ NominalGainAudioProcessorEditor::NominalGainAudioProcessorEditor (NominalGainAud
     };
     addChildComponent (*pianoRoll);
 
-    referencePluckButton.onClick = [this] { audioProcessor.applyPreset (0); };
-    openSawButton.onClick = [this] { audioProcessor.applyPreset (1); };
-    tranceSupersawButton.onClick = [this] { audioProcessor.applyPreset (2); };
-    hardPluckButton.onClick = [this] { audioProcessor.applyPreset (3); };
-    referencePluckButton.setTooltip ("Measured target (PROJECT.md 3.1): single saw pluck, dry");
-    tranceSupersawButton.setTooltip ("Listening target (PROJECT.md 3.2): 7-voice supersaw, dotted-1/8 delay, reverb");
-    hardPluckButton.setTooltip ("Direct grinding pluck: 3-voice tight detune, post-filter drive, pitch drop + subtle LFO wobble, dry");
 
     configureSlider (cutoffSlider, cutoffLabel, "Cutoff");
     configureSlider (resonanceSlider, resonanceLabel, "Resonance");
@@ -471,10 +469,8 @@ juce::Rectangle<int> NominalGainAudioProcessorEditor::getChordBarArea() const
 
 void NominalGainAudioProcessorEditor::resized()
 {
-    referencePluckButton.setBounds (172, 10, 118, 26);
-    openSawButton.setBounds (296, 10, 80, 26);
-    tranceSupersawButton.setBounds (382, 10, 122, 26);
-    hardPluckButton.setBounds (510, 10, 92, 26);
+    presetBox.setBounds (172, 10, 260, 26);
+    savePresetButton.setBounds (440, 10, 76, 26);
 
     const int toggleX = getWidth() - 240 - 16 - 176;
     synthViewButton.setBounds (toggleX, 10, 80, 26);
@@ -582,6 +578,107 @@ void NominalGainAudioProcessorEditor::resized()
     placeRow (sidechainTempo, tempoSourceLabel, tempoSourceBox);
     placeRow (sidechainTempo, tempoLabel, tempoSlider);
     tempoStatusLabel.setBounds (sidechainTempo.removeFromTop (24));
+}
+
+void NominalGainAudioProcessorEditor::rebuildPresetMenu (int idToSelect)
+{
+    presetBox.clear (juce::dontSendNotification);
+    presetBox.addSectionHeading ("Factory");
+    for (int i = 0; i < NominalGainAudioProcessor::kNumFactoryPresets; ++i)
+        presetBox.addItem (audioProcessor.getProgramName (i), i + 1);
+
+    userPresetFiles = PresetFile::listPresets (PresetFile::getDefaultDirectory());
+    if (! userPresetFiles.isEmpty())
+    {
+        presetBox.addSeparator();
+        presetBox.addSectionHeading ("User");
+        for (int i = 0; i < userPresetFiles.size(); ++i)
+            presetBox.addItem (userPresetFiles.getReference (i).getFileNameWithoutExtension(), kUserPresetIdBase + i);
+    }
+
+    presetBox.setSelectedId (idToSelect, juce::dontSendNotification);
+}
+
+void NominalGainAudioProcessorEditor::applySelectedPreset()
+{
+    const int id = presetBox.getSelectedId();
+    if (id >= 1 && id <= NominalGainAudioProcessor::kNumFactoryPresets)
+    {
+        audioProcessor.applyPreset (id - 1);
+        return;
+    }
+
+    const int userIndex = id - kUserPresetIdBase;
+    if (userIndex < 0 || userIndex >= userPresetFiles.size())
+        return;
+
+    juce::String error;
+    const auto& file = userPresetFiles.getReference (userIndex);
+    if (const auto preset = PresetFile::load (file, &error))
+        audioProcessor.applySynthParameters (preset->params);
+    else
+        midiFileLabel.setText ("Preset not loaded: " + error, juce::dontSendNotification);
+}
+
+void NominalGainAudioProcessorEditor::launchSavePresetDialog()
+{
+    const int userIndex = presetBox.getSelectedId() - kUserPresetIdBase;
+    const auto suggestion = (userIndex >= 0 && userIndex < userPresetFiles.size()) ? presetBox.getText()
+                                                                                    : juce::String ("My Preset");
+
+    savePresetWindow = std::make_unique<juce::AlertWindow> ("Save preset",
+                                                            "Name for the current sound:",
+                                                            juce::MessageBoxIconType::NoIcon,
+                                                            this);
+    savePresetWindow->addTextEditor ("name", suggestion);
+    savePresetWindow->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    savePresetWindow->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<NominalGainAudioProcessorEditor> safeThis (this);
+    savePresetWindow->enterModalState (true, juce::ModalCallbackFunction::create ([safeThis] (int result)
+    {
+        if (safeThis == nullptr || safeThis->savePresetWindow == nullptr)
+            return;
+        const auto name = safeThis->savePresetWindow->getTextEditorContents ("name").trim();
+        safeThis->savePresetWindow.reset();
+        if (result == 1 && name.isNotEmpty())
+            safeThis->saveUserPreset (name, false);
+    }), false);
+}
+
+void NominalGainAudioProcessorEditor::saveUserPreset (const juce::String& name, bool allowOverwrite)
+{
+    const auto file = PresetFile::fileForName (PresetFile::getDefaultDirectory(), name);
+    if (file.existsAsFile() && ! allowOverwrite)
+    {
+        juce::Component::SafePointer<NominalGainAudioProcessorEditor> safeThis (this);
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                          .withTitle ("Replace preset?")
+                                          .withMessage ("A preset named \"" + file.getFileNameWithoutExtension()
+                                                        + "\" already exists. Replace it?")
+                                          .withButton ("Replace")
+                                          .withButton ("Cancel")
+                                          .withAssociatedComponent (this),
+                                      [safeThis, name] (int result)
+                                      {
+                                          if (safeThis != nullptr && result == 1)
+                                              safeThis->saveUserPreset (name, true);
+                                      });
+        return;
+    }
+
+    juce::String error;
+    if (! PresetFile::save (file, name, audioProcessor.getParametersSnapshot(), &error))
+    {
+        midiFileLabel.setText ("Preset not saved: " + error, juce::dontSendNotification);
+        return;
+    }
+
+    rebuildPresetMenu (0);
+    const int index = userPresetFiles.indexOf (file);
+    presetBox.setSelectedId (index >= 0 ? kUserPresetIdBase + index : 0, juce::dontSendNotification);
+    midiFileLabel.setText ("Saved preset " + file.getFileName(), juce::dontSendNotification);
 }
 
 void NominalGainAudioProcessorEditor::updateTempoStatus()
